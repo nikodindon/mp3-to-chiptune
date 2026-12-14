@@ -316,3 +316,25 @@ python chip.py demo.mp3
 Les tests fabriquent un MP3 temporaire, contrôlent le tempo et les hauteurs, vérifient le silence, les entiers de longueur variable MIDI et la reproduction à l’octet près du WAV et du MIDI après suppression de la source dans le même environnement. Le script de démo refuse d’écraser un fichier existant.
 
 Pour signaler un problème, indique la version de Python et de FFmpeg, la commande, le tempo estimé et le passage concerné. Pour toute contribution audio, utilise une création originale ou un extrait dont tu peux autoriser la redistribution.
+
+## Expérience de suivi du chant sur Copper Bullets
+
+Après le test Demucs sur GTX 1050, comparer deux transcriptions de la même voix. Le script optionnel `vocal.py` reprend la partition CHIP v2 déjà calculée et le WAV isolé. Il conserve la basse, la batterie, l’accompagnement et le tempo. Aucun téléchargement supplémentaire. L’analyse tourne sur CPU avec NumPy.
+
+```bash
+source .venv/bin/activate
+python vocal.py out/copper-demucs-awe32/score.chip \
+    separated/htdemucs_6s/copper/vocals.wav \
+    --profile awe32 -o out/copper-yin
+```
+
+Écouter le même passage de 20 secondes en lançant les commandes séparément. La première ligne joue la voix de référence, la deuxième la mélodie synthétisée seule, puis viennent le mix précédent et le nouveau.
+
+```bash
+ffplay -nodisp -autoexit -ss 30 -t 20 separated/htdemucs_6s/copper/vocals.wav
+ffplay -nodisp -autoexit -ss 30 -t 20 out/copper-yin/solo/song.wav
+ffplay -nodisp -autoexit -ss 30 -t 20 out/copper-demucs-awe32/song.wav
+ffplay -nodisp -autoexit -ss 30 -t 20 out/copper-yin/song.wav
+```
+
+Le suivi inspiré de YIN mesure la périodicité tous les 10 ms. Un lissage temporel limite les changements de note dus au vibrato. Les segments de moins de 60 ms sont écartés. Le mode reste expérimental et monophonique. Les chœurs, les glissandos et les syllabes rapides peuvent provoquer des erreurs. Le nombre de notes affiché sert au diagnostic et ne mesure pas la justesse. Les sorties de chaque essai remplacent celles du même dossier. L’ancienne partition est conservée dans son dossier d’origine.
