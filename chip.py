@@ -107,7 +107,13 @@ def arrange(bpm, key, rows, floor, samples):
     return dict(version=1, bpm=bpm, key=key, samples16k=samples, chords=chords, tracks=tracks)
 
 
+PROFILES = ("nes", "gb", "snes", "opl3", "amiga", "awe32")
+
+
 def synth(score, profile="nes"):
+    if profile in ("opl3", "amiga", "awe32"):
+        from retro import render_retro
+        return render_retro(score, OUT, profile)
     if profile in ("gb", "snes"):
         from voices import render
         return render(score, OUT, gb=profile == "gb")
@@ -187,7 +193,7 @@ def main():
     parser.add_argument("-o", type=Path)
     parser.add_argument("--bpm", type=float)
     modes = parser.add_mutually_exclusive_group()
-    for profile in ("nes", "gb", "snes"):
+    for profile in PROFILES:
         flags = ["-"+profile, "--"+profile]
         if profile == "gb":
             flags.extend(["-gameboy", "--gameboy"])

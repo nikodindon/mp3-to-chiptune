@@ -49,7 +49,7 @@ class Conversion(unittest.TestCase):
             score["samples16k"] = chip.RATE
             self.assertTrue(np.array_equal(chip.synth(score), chip.synth(score, "nes")))
             outputs = set()
-            for profile in ("nes", "gb", "snes"):
+            for profile in chip.PROFILES:
                 chip.export(score, folder, profile)
                 with chip.wave.open(str(folder/"song.wav")) as audio:
                     self.assertEqual(audio.getnchannels(), 1 if profile == "nes" else 2)
@@ -60,4 +60,4 @@ class Conversion(unittest.TestCase):
                     samples = np.frombuffer(data, "<i2").reshape(-1, 2)
                     self.assertTrue(np.any(samples[:, 0] != samples[:, 1]))
                 outputs.add(data)
-            self.assertEqual(len(outputs), 3)
+            self.assertEqual(len(outputs), 6)
