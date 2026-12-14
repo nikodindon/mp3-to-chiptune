@@ -8,6 +8,8 @@ MP3 to Chiptune analyse un enregistrement et en tire une petite partition à qua
 
 [Écouter la source](examples/demo.mp3) · [Écouter le rendu WAV](examples/song.wav) · [MIDI](examples/song.mid) · [Partition compacte](examples/score.chip) · [Partition lisible](examples/score.json)
 
+[Essai Demucs sur GTX 1050 — mesures, installation et écoutes](#demucs-sur-gtx-1050)
+
 ## Première expérience avec le mode classique
 
 La démo originale de 16 secondes contient une mélodie de 32 notes jouée deux fois, une basse et une pulsation. Le moteur estime le tempo à 120 BPM et la tonalité à la mineur.
@@ -135,6 +137,142 @@ Avec `--demucs`, installe au préalable Demucs et ses dépendances dans un envir
 
 Avec `--classic`, le moteur 0.1 conserve la grille en doubles croches, les accords, la batterie régulière et l’arpège généré. Les anciennes partitions restent lisibles. Repars de l’enregistrement pour bénéficier de la nouvelle transcription.
 
+## Demucs sur GTX 1050
+
+**Essai du 14 décembre 2026 · The Warning — Copper Bullets · Linux Mint**
+
+Sur un Acer Nitro AN515-52 équipé d’un Core i5-8300H et d’une GTX 1050 mobile de 4 Go, la première séparation de **3 min 41 s de musique a pris 51,269 s**, téléchargement du modèle compris. La commande a terminé sans erreur de mémoire. À l’écoute, le testeur a trouvé la séparation du chant, de la guitare, de la basse et de la batterie particulièrement convaincante.
+
+| Mesure | Résultat observé |
+| --- | --- |
+| GPU vu par PyTorch | GeForce GTX 1050 · capacité de calcul 6.1 · 3,94 Gio |
+| Mémoire vidéo utilisée | Environ 1 400 Mo relevés dans `nvidia-smi` pendant le traitement. Le pic exact n’a pas été enregistré |
+| Modèle | `htdemucs_6s` · 6 sources · téléchargement initial de 52,4 Mo |
+| Barre de progression Demucs | 39 s · 5,62 secondes de musique par seconde de calcul |
+| Temps total mesuré par `time` | 51,269 s, soit environ 4,3 fois la vitesse de lecture |
+| Temps CPU utilisateur / système | 68,666 s / 5,679 s, cumulés sur les threads |
+| Pistes écoutées | WAV PCM 16 bits, stéréo, 44,1 kHz · 3 min 41,45 s |
+
+Le chronométrage couvre uniquement la commande Demucs. La transcription et les rendus chiptune ont été lancés ensuite. Cet essai valide **Demucs lancé séparément puis `chip.py --stems`**. Le raccourci `--demucs` utilise les réglages par défaut et supprime les pistes temporaires.
+
+### 1. Reproduire l’environnement
+
+Le test a utilisé Python 3.12, PyTorch 2.5.1+cu118, CUDA 11.8 côté PyTorch, torchaudio 2.5.1, Demucs 4.0.1, NumPy 1.26.4, SoundFile 0.14.0 et ffplay 6.1.1. Prévoir un pilote NVIDIA fonctionnel et les prérequis de la section [Installation](#installation). Pour une installation neuve, partir du répertoire personnel.
+
+```bash
+cd "$HOME"
+git clone https://github.com/nikodindon/mp3-to-chiptune.git
+cd mp3-to-chiptune
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip setuptools wheel
+pip install torch==2.5.1 torchaudio==2.5.1 \
+    --index-url https://download.pytorch.org/whl/cu118
+pip install "numpy<2" soundfile
+pip install demucs==4.0.1
+pip install -r requirements.txt
+pip check
+```
+
+Si le dépôt et l’environnement sont déjà installés, reprendre avec `cd "$HOME/mp3-to-chiptune"` puis `source .venv/bin/activate`. Le contrôle `pip check` n’a signalé aucune dépendance cassée.
+
+```bash
+python - <<'PY'
+import torch
+print("PyTorch :", torch.__version__)
+print("CUDA :", torch.version.cuda)
+print("GPU disponible :", torch.cuda.is_available())
+if torch.cuda.is_available():
+    print("GPU :", torch.cuda.get_device_name(0))
+    print("Architecture :", torch.cuda.get_device_capability())
+    print("VRAM :", round(torch.cuda.get_device_properties(0).total_memory / 1024**3, 2), "Gio")
+    print("Test CUDA :", torch.ones(3, device="cuda"))
+PY
+```
+
+Le dernier affichage doit montrer un tenseur sur `cuda:0`. Pour suivre la mémoire pendant la séparation, ouvrir un second terminal et lancer `watch -n 0.5 nvidia-smi`.
+
+### 2. Séparer les six sources
+
+Depuis la racine du dépôt, copier le MP3 local dans `inputs`. Le morceau et les pistes extraites ne sont pas distribués avec le projet.
+
+```bash
+mkdir -p inputs
+cp "10 - Copper Bullets.mp3" inputs/copper.mp3
+
+time python -m demucs \
+    -n htdemucs_6s \
+    -d cuda \
+    --segment 4 \
+    --overlap 0.25 \
+    --shifts 1 \
+    -j 0 \
+    -o separated \
+    inputs/copper.mp3
+```
+
+Les segments de 4 secondes limitent la mémoire de travail. Deux segments successifs se recouvrent sur 25 % de leur durée. Le test utilise un seul décalage et aucun processus de calcul supplémentaire. Au premier lancement, Demucs a placé `5c90dfd2-34c22ccb.th` dans `$HOME/.cache/torch/hub/checkpoints/`.
+
+### 3. Écouter les pistes isolées
+
+Lancer les lignes une par une. La touche **Q** interrompt la lecture et `-autoexit` ferme le lecteur en fin de piste.
+
+```bash
+# Chant
+ffplay -nodisp -autoexit separated/htdemucs_6s/copper/vocals.wav
+# Guitare
+ffplay -nodisp -autoexit separated/htdemucs_6s/copper/guitar.wav
+# Basse
+ffplay -nodisp -autoexit separated/htdemucs_6s/copper/bass.wav
+# Batterie
+ffplay -nodisp -autoexit separated/htdemucs_6s/copper/drums.wav
+```
+
+Pour explorer aussi les deux sorties inutilisées par le transcripteur et revenir au mix original, voici trois écoutes complémentaires.
+
+```bash
+ffplay -nodisp -autoexit separated/htdemucs_6s/copper/piano.wav
+ffplay -nodisp -autoexit separated/htdemucs_6s/copper/other.wav
+ffplay -nodisp -autoexit inputs/copper.mp3
+```
+
+### 4. Transcrire une fois et comparer trois rendus
+
+Le tempo a été fixé manuellement à **135 BPM**. Le premier appel lit les pistes séparées, produit la partition puis génère le rendu AWE32. La mention `stems` dans le terminal confirme la provenance des notes.
+
+```bash
+python chip.py -awe32 inputs/copper.mp3 \
+    --stems separated/htdemucs_6s/copper \
+    --bpm 135 -o out/copper-demucs-awe32
+
+ffplay -nodisp -autoexit out/copper-demucs-awe32/song.wav
+```
+
+Les deux commandes suivantes réutilisent la même partition, sans relancer Demucs ni réanalyser le MP3.
+
+```bash
+python chip.py -snes out/copper-demucs-awe32/score.chip \
+    -o out/copper-demucs-snes
+python chip.py -opl3 out/copper-demucs-awe32/score.chip \
+    -o out/copper-demucs-opl3
+```
+
+Pour écouter les deux variantes générées, lancer au choix l’une de ces commandes.
+
+```bash
+ffplay -nodisp -autoexit out/copper-demucs-snes/song.wav
+ffplay -nodisp -autoexit out/copper-demucs-opl3/song.wav
+```
+
+| Fichier | Taille en octets |
+| --- | ---: |
+| MP3 d’origine | 8 977 524 |
+| Partition `score.chip` | 8 834 |
+| Export `song.mid` | 15 196 |
+| Chaque rendu `song.wav` stéréo à 32 kHz | 28 347 844 |
+
+Les trois profils ont produit les mêmes tailles de fichiers. La partition représente environ **0,098 %** du MP3, hors synthétiseur. Elle encode une interprétation musicale avec pertes. La qualité perçue des pistes isolées ne garantit pas la justesse des notes transcrites.
+
 ## Format Music IR
 
 Les fichiers CHIP contiennent le JSON de la partition compressé avec gzip. Les deux versions décrivent quatre listes d’événements `[début, durée, note MIDI]`. Les percussions utilisent les notes 36, 38 et 42.
@@ -162,7 +300,7 @@ Le test `test_mix` superpose une mélodie de 32 notes, une basse, des impulsions
 - [x] **0.1.1 · Profils** — NES, Game Boy et SNES, sorties distinctes et relecture des anciennes partitions.
 - [x] **0.1.2 · Micro-informatique** — OPL3, Amiga et AWE32 avec timbres originaux, sans banque propriétaire.
 - [x] **0.2 · Transcription** — Suivi harmonique, attaques, stéréo, import des pistes séparées, intégration Demucs expérimentale et partition v2.
-- [ ] **0.2.1 · Validation** — Tester Demucs de bout en bout, annoter de vrais extraits, mesurer les erreurs de notes, détecter les temps forts et suivre les changements de tempo.
+- [ ] **0.2.1 · Validation** — Tester le raccourci `--demucs` de bout en bout, annoter de vrais extraits, mesurer les erreurs de notes, détecter les temps forts et suivre les changements de tempo.
 - [ ] **0.3 · Arrangement** — Repérer les motifs et les sections. Tester un LLM local via llama.cpp ou LiteLLM sur les événements symboliques. Valider ses propositions et conserver le mode sans modèle.
 - [ ] **0.4 · Taille** — Encoder les motifs répétés, les transpositions et les écarts temporels. Comparer à MIDI compressé et JSON gzip sur les mêmes partitions, en comptant séparément le lecteur.
 - [ ] **0.5 · Atelier** — Import graphique, écoute piste par piste, réglage des niveaux, édition des timbres, export tracker à étudier.
