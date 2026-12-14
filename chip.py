@@ -1,0 +1,207 @@
+"""Local audio to symbolic score and chip synth."""
+import argparse
+import gzip
+import json
+from pathlib import Path
+import struct
+import subprocess
+import wave
+
+import numpy as np
+
+RATE = 16000
+OUT = 32000
+NAMES = "C C# D D# E F F# G G# A A# B".split()
+
+
+def decode(path):
+    with path.open("rb") as source:
+        data = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "pipe",
+            "-i", "pipe:0", "-vn", "-ac", "1", "-ar", str(RATE),
+            "-f", "f32le", "-"
+        ], stdin=source)
+    x = np.frombuffer(data, "<f4")
+    if len(x) < RATE // 4 or not np.isfinite(x).all() or abs(x).max() < 1e-5:
+        raise ValueError("Audio silencieux, invalide ou trop court (< 250 ms)")
+    return x
+
+
+def frequency(note):
+    return 440 * 2 ** ((note - 69) / 12)
+
+
+def features(x):
+    # 128 ms window, 10 ms hop. Keep only the strongest bin per semitone.
+    frames = np.lib.stride_tricks.sliding_window_view(np.pad(x, 1024), 2048)[::160]
+    window = np.hanning(2048)
+    edges = np.rint(frequency(np.arange(32, 90) - .5) * 8192 / RATE).astype(int)
+    chunks = []
+    for i in range(0, len(frames), 128):
+        spec = abs(np.fft.rfft(frames[i:i+128] * window, 8192))
+        pitches = np.maximum.reduceat(spec[:, :edges[-1]+1], edges, axis=1)[:, :-1]
+        chunks.append(np.column_stack((pitches, spec[:, 1200:].mean(axis=1))))
+    return np.vstack(chunks)
+
+
+def tempo(f):
+    energy = np.log1p(f)
+    attacks = np.maximum(0, energy[3:] - energy[:-3]).sum(axis=1)
+    attacks -= attacks.mean()
+    lags = np.arange(32, min(91, len(attacks)//2))
+    if not len(lags) or attacks.std() < .01:
+        return 120
+    corr = [np.mean(attacks[:-k] * attacks[k:]) * np.exp(-.4*np.log(k/50)**2)
+            for k in lags]
+    return round(6000 / int(lags[np.argmax(corr)]), 2)
+
+
+def analyze(x, bpm=None):
+    f = features(x)
+    bpm = bpm or tempo(f)
+    step = 1500 / bpm
+    rows = np.array([f[int(i):int(i+step), :-1].mean(axis=0)
+                     for i in np.arange(0, len(x)/160, step)])
+    peaks = rows.max(axis=1)
+    floor = np.percentile(peaks, 98) * .035
+    chroma = np.zeros(12)
+    np.add.at(chroma, np.arange(32, 89) % 12, rows.sum(axis=0))
+    profiles = {"maj": [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],
+                "min": [6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17]}
+    _, key = max((np.dot(chroma, np.roll(p, n)/np.linalg.norm(p)), NAMES[n]+mode)
+                 for mode, p in profiles.items() for n in range(12))
+    return bpm, key, rows, floor, len(x)
+
+
+def arrange(bpm, key, rows, floor, samples):
+    tracks = {name: [] for name in ("lead", "bass", "pulse", "drums")}
+    chords = []
+    for i, row in enumerate(rows):
+        if i % 8 == 0:
+            group = rows[i:i+8]
+            c = np.bincount(np.arange(32, 89)%12, group.sum(axis=0))
+            _, root, third = max((c[r]*1.2+c[(r+t)%12]+c[(r+7)%12], r, t)
+                                 for r in range(12) for t in (3, 4))
+            chord = NAMES[root] + ("m" if third == 3 else "")
+            chords.append(chord if group.max() > floor else "-")
+        if row.max() <= floor:
+            continue
+        for name, lo, hi in (("bass", 32, 53), ("lead", 53, 89)):
+            band = row[lo-32:hi-32]
+            if band.max() < max(floor, row.max()*.16, np.median(band)*1.6):
+                continue
+            pitch = int(band.argmax()) + lo
+            events = tracks[name]
+            # Suppress semitone jitter when two bass bins nearly tie.
+            if name == "bass" and events and abs(events[-1][2]-pitch) == 1:
+                previous = events[-1][2]
+                if row[previous-32] >= .9*band.max():
+                    pitch = previous
+            if events and events[-1][2] == pitch and sum(events[-1][:2]) == i:
+                events[-1][1] += 1
+            else:
+                events.append([i, 1, pitch])
+        tracks["pulse"].append([i, 1, 48+root+(0, third, 7, third)[i%4]])
+        if i % 2 == 0:
+            tracks["drums"].append([i, 1, (36, 42, 38, 42)[i//2 % 4]])
+    return dict(version=1, bpm=bpm, key=key, samples16k=samples, chords=chords, tracks=tracks)
+
+
+def synth(score):
+    audio = np.zeros(score["samples16k"]*2, dtype=np.float32)
+    rng = np.random.default_rng(42)
+    step = OUT*15/score["bpm"]
+    for name, events in score["tracks"].items():
+        for start, length, note in events:
+            part = audio[round(start*step):round((start+length)*step)]
+            t = np.arange(len(part))/OUT
+            phase = t*frequency(note)
+            if name == "drums":
+                if note == 36:
+                    y = .48*np.sin(2*np.pi*(50*t+3*(1-np.exp(-42*t))))*np.exp(-27*t)
+                else:
+                    y = rng.uniform(-1, 1, len(t))*.32*np.exp(-t*(32 if note == 38 else 80))
+            elif name == "bass":
+                y = .36*(4*abs(phase%1-.5)-1)
+            else:
+                lead = name == "lead"
+                duty = .25 if lead else .5
+                y = ((phase%1 < duty)-duty)*(.49 if lead else .15)
+                y *= .65+.35*np.exp(-18*t)
+            part += y*np.clip(np.minimum(t*400, (len(t)/OUT-t)*140), 0, 1)
+    return (audio*(30000/max(.01, abs(audio).max()))).astype("<i2")
+
+
+def vlq(n):
+    result = [n & 127]
+    while n > 127:
+        n >>= 7
+        result.insert(0, 128 | (n & 127))
+    return bytes(result)
+
+
+def midi(score):
+    data = b"MThd" + struct.pack(">IHHH", 6, 1, 4, 96)
+    end = round(score["samples16k"]/RATE*score["bpm"]*96/60)
+    for (name, events), channel, program in zip(score["tracks"].items(), (0,1,2,9), (80,38,81,0)):
+        track = bytearray(b"\0\xff\x03"+bytes([len(name)])+name.encode())
+        if channel == 0:
+            track += b"\0\xff\x51\x03"+round(60e6/score["bpm"]).to_bytes(3, "big")
+        if channel != 9:
+            track += bytes([0, 192+channel, program])
+        pos = 0
+        for start, length, note in events:
+            stop = min(end, (start+length)*24)
+            if start*24 >= stop:
+                continue
+            track += vlq(start*24-pos)+bytes([144+channel, note, 50 if channel == 2 else 95])
+            track += vlq(stop-start*24)+bytes([128+channel, note, 0])
+            pos = stop
+        track += vlq(end-pos)+b"\xff\x2f\0"
+        data += b"MTrk"+struct.pack(">I", len(track))+track
+    return data
+
+
+def export(score, folder):
+    folder.mkdir(exist_ok=True, parents=True)
+    (folder/"listen.html").write_bytes(Path(__file__).with_name("listen.html").read_bytes())
+    raw = json.dumps(score, separators=(",", ":")).encode()
+    (folder/"score.json").write_bytes(raw)
+    (folder/"score.chip").write_bytes(gzip.compress(raw, mtime=0))
+    (folder/"song.mid").write_bytes(midi(score))
+    with wave.open(str(folder/"song.wav"), "wb") as stream:
+        stream.setparams((1, 2, OUT, 0, "NONE", ""))
+        stream.writeframes(synth(score).tobytes())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("-o", type=Path)
+    parser.add_argument("--bpm", type=float)
+    args = parser.parse_args()
+    src = args.source
+    folder = args.o or Path("out")/src.stem
+    try:
+        if args.bpm is not None and not 40 <= args.bpm <= 240:
+            parser.error("Tempo attendu entre 40 et 240")
+        if src.suffix.lower() in (".chip", ".json"):
+            raw = src.read_bytes()
+            score = json.loads(gzip.decompress(raw) if raw.startswith(b"\x1f\x8b") else raw)
+            if score["version"] != 1:
+                parser.error("Version inconnue")
+        else:
+            score = arrange(*analyze(decode(src), args.bpm))
+        if any(src.resolve() == (folder/file).resolve() for file in
+               ("listen.html", "score.chip", "score.json", "song.mid", "song.wav")):
+            parser.error("Choisir un autre dossier de sortie avec -o")
+        export(score, folder)
+        print(score["bpm"], "BPM ·", score["key"], "·", folder)
+        for file in (src, folder/"score.chip", folder/"song.mid", folder/"song.wav"):
+            print(f"{file.stat().st_size:10,d} octets  {file}")
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

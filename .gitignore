@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+out/
+*.mp3
+*.wav
+*.mid
+*.chip

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MP3 to Chiptune • Écoute</title>
+<style>
+body{background:#10131e;color:#f5f2e9;font:16px system-ui;margin:9vh auto;width:min(90%,620px)}
+h1{font-size:clamp(28px,6vw,48px);letter-spacing:-.05em}
+small,a{color:#7df6cb}section{border:1px solid #393d51;border-radius:16px;padding:22px;margin:18px 0;background:#191e2f}
+audio{display:block;width:100%;margin-top:16px}input{max-width:100%}
+button{color:#10131e;background:#7df6cb;font-weight:bold;border:0;border-radius:8px;padding:12px;cursor:pointer}
+a{margin-right:18px}h2{font-size:18px;margin:0 0 12px}
+</style>
+<small>MP3 TO CHIPTUNE &nbsp; / &nbsp; 01</small>
+<h1>Écoute comparative</h1>
+<section><h2>A · Original</h2>
+<label>Choisis le morceau source <input id="file" type="file" accept="audio/*"></label>
+<audio id="original" controls></audio></section>
+<section><h2>B · Synthèse 8-bit</h2><audio id="chip" controls src="song.wav"></audio></section>
+<button id="swap">Basculer A / B au même instant</button>
+<p><a download href="song.mid">MIDI</a><a download href="score.chip">CHIP</a><a download href="song.wav">WAV</a><a download href="score.json">JSON</a></p>
+<script>
+const [a,b]=document.querySelectorAll('audio')
+let current=b
+document.querySelector('#file').onchange=e=>{
+  if(!e.target.files.length)return
+  URL.revokeObjectURL(a.src)
+  a.src=URL.createObjectURL(e.target.files[0])
+}
+for(const player of [a,b])player.onplay=()=>{
+  if(current!==player)current.pause()
+  current=player
+}
+document.querySelector('#swap').onclick=()=>{
+  if(!a.src)return document.querySelector('#file').click()
+  const next=current===a?b:a
+  current.pause()
+  next.currentTime=current.currentTime
+  next.play()
+}
+</script></html>
