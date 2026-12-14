@@ -18,13 +18,34 @@ Depuis le dépôt, avec l’environnement Python activé, lancer le mixeur local
 python mixer.py
 ```
 
-Le navigateur ouvre [CHIP Studio](http://127.0.0.1:8765) et charge la démo. Le serveur écoute uniquement sur 127.0.0.1. Garder le terminal ouvert. Arrêter avec Ctrl+C. Pour ouvrir directement le fichier créé sur le Nitro, utiliser cette commande à la place.
+Le navigateur ouvre [CHIP Studio](http://127.0.0.1:8765) et charge la démo. Par défaut, le serveur écoute sur 127.0.0.1. Garder le terminal ouvert. Arrêter avec Ctrl+C. Pour ouvrir directement le fichier créé sur le Nitro, utiliser cette commande à la place.
 
 ```bash
 python mixer.py out/kerosene-both/score.chip
 ```
 
 Aucune nouvelle dépendance Python. Un navigateur récent avec Web Audio est nécessaire. Pour choisir un autre port ou empêcher l’ouverture automatique, utiliser `python mixer.py --port 8766 --no-browser`. Un seul traitement à la fois par serveur.
+
+### Écoute sur le réseau local
+
+Pour une session ponctuelle, lancer `python mixer.py --host 0.0.0.0 --port 8765 --no-browser`. Pour conserver ce choix, copier le modèle une fois à la racine du dépôt.
+
+```bash
+cp -n .env.example .env
+python mixer.py out/kerosene-both/score.chip
+```
+
+Le modèle contient les réglages suivants.
+
+```dotenv
+CHIP_HOST=0.0.0.0
+CHIP_PORT=8765
+CHIP_OPEN_BROWSER=false
+```
+
+Relancer le serveur après modification. Les options CLI priment sur les variables système, puis sur le fichier `.env` situé à côté de mixer.py et ignoré par Git. Utiliser `--browser` ou `--no-browser` pour forcer le comportement. Une adresse IPv4 précise permet de limiter l’écoute à une interface.
+
+Depuis un autre appareil, utiliser l’IPv4 du serveur affichée par `hostname -I` et le port choisi, par exemple `http://192.168.1.42:8765`. L’adresse 0.0.0.0 désigne toutes les interfaces IPv4. La console est en HTTP sans authentification. Les clients qui peuvent la joindre peuvent ouvrir la partition initiale et lancer ou interrompre les traitements. Limiter l’accès au réseau de confiance et ne pas rediriger le port sur Internet. Le son est joué par le navigateur client.
 
 ### Première écoute
 

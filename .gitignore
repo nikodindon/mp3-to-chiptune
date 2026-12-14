@@ -6,3 +6,5 @@ out/
 *.mid
 *.chip
 .venv-basic/
+
+.env

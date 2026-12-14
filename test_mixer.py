@@ -61,3 +61,28 @@ class Mixer(unittest.TestCase):
                 server.jobs.stop()
                 server.shutdown()
                 thread.join()
+
+    def test_dotenv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/".env"
+            self.assertEqual(mixer.settings(path,{})["CHIP_HOST"],"127.0.0.1")
+            path.write_text('CHIP_HOST="0.0.0.0" # LAN\nCHIP_PORT=1234\nCHIP_OPEN_BROWSER=false')
+            cfg = mixer.settings(path, {"CHIP_PORT":"9876"})
+            self.assertEqual(cfg,dict(CHIP_HOST="0.0.0.0", CHIP_PORT="9876", CHIP_OPEN_BROWSER="false"))
+
+    def test_wildcard(self):
+        with mixer.ThreadingHTTPServer(("0.0.0.0",0), mixer.Handler) as server:
+            thread = threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            try:
+                for origin, expected in [("http://127.0.0.2:"+str(server.server_port),200),
+                                         ("http://external.invalid",403)]:
+                    conn = http.client.HTTPConnection("127.0.0.2",server.server_port,timeout=5)
+                    conn.request("GET","/",headers={"Origin":origin})
+                    response = conn.getresponse()
+                    self.assertEqual(response.status,expected)
+                    response.read()
+                    conn.close()
+            finally:
+                server.shutdown()
+                thread.join()

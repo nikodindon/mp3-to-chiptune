@@ -2,6 +2,7 @@
 import argparse
 import gzip
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -185,8 +186,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def allowed(self):
-        host = f"127.0.0.1:{self.server.server_port}"
-        return self.headers.get("Host") == host and self.headers.get("Origin", "http://"+host) == "http://"+host
+        # On wildcard binds, validate the actual destination of this connection.
+        address, port = self.connection.getsockname()[:2]
+        names = {address}
+        if address == "127.0.0.1":
+            names.add("localhost")
+        hosts = {f"{name}:{port}" for name in names}
+        if port == 80:
+            hosts.update(names)
+        host = self.headers.get("Host", "")
+        return host in hosts and self.headers.get("Origin", "http://"+host) == "http://"+host
 
     def do_POST(self):
         if not self.allowed() or "X-Chip" not in self.headers:
@@ -232,25 +241,48 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
+def settings(path, env):
+    values = {"CHIP_HOST": "127.0.0.1", "CHIP_PORT": "8765", "CHIP_OPEN_BROWSER": "true"}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            key, sep, value = line.partition("#")[0].partition("=")
+            if sep and key.strip() in values:
+                values[key.strip()] = value.strip().strip(chr(34)+chr(39))
+    return {k: env.get(k, v) for k, v in values.items()}
+
+
+def ipv4(value):
+    return str(ipaddress.IPv4Address(value))
+
+
 if __name__ == "__main__":
+    config = settings(ROOT/".env", os.environ)
     parser = argparse.ArgumentParser()
     parser.add_argument("score", nargs="?", type=Path, help="Partition CHIP à ouvrir")
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--host", type=ipv4, default=config["CHIP_HOST"], help="Adresse IPv4")
+    parser.add_argument("--port", type=int, default=config["CHIP_PORT"])
+    parser.add_argument("--browser", action=argparse.BooleanOptionalAction,
+                        default=config["CHIP_OPEN_BROWSER"].lower() in ("1", "true", "yes", "on"))
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
         build(args.worker, json.loads((args.worker/"config").read_text()))
         (args.worker/"done").touch()
     else:
-        with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        if not 0 <= args.port <= 65535:
+            parser.error("Port attendu entre 0 et 65535")
+        with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer((args.host, args.port), Handler) as server:
             if args.score and (not args.score.is_file() or args.score.suffix.lower() != ".chip"):
                 parser.error("Indiquer une partition .chip existante")
             server.initial = args.score
             server.jobs = Jobs(Path(tmp))
-            url = f"http://127.0.0.1:{server.server_port}"
+            local = "127.0.0.1" if args.host == "0.0.0.0" else args.host
+            url = f"http://{local}:{server.server_port}"
+            print(f"Écoute sur {args.host}:{server.server_port}", flush=True)
+            if not ipaddress.IPv4Address(args.host).is_loopback:
+                print("Accès sans authentification. Utiliser uniquement sur un réseau de confiance.", flush=True)
             print("CHIP Studio", url, flush=True)
-            if not args.no_browser:
+            if args.browser:
                 webbrowser.open(url)
             try:
                 server.serve_forever()
