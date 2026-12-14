@@ -1,18 +1,40 @@
 # MP3 to Chiptune
 
-**Combien d’octets faut-il pour reconnaître une chanson ?**
+**Combien d’octets faut-il pour reconnaître une chanson ? Et que peut-on encore changer pendant qu’elle joue ?**
 
-MP3 to Chiptune analyse un enregistrement et en tire une petite partition à quatre voix. Six profils permettent de comparer les couleurs sonores des consoles et des ordinateurs rétro. Une fois la partition créée, on peut supprimer la copie de travail du MP3 et changer le rendu à volonté.
+MP3 to Chiptune transforme un enregistrement en une partition compacte à quatre pistes. Le même fichier CHIP peut sonner comme une NES, une Game Boy, une Super Nintendo, une carte OPL3, un Amiga ou une AWE32. Le lecteur reconstruit le son à partir des événements musicaux. Une fois la partition créée, il peut la rejouer sans le MP3, Demucs, CREPE ni GPU.
 
-**Prototype 0.4.0** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
+**Aujourd’hui · Prototype 0.4.0** · Python 3.10+ · NumPy · FFmpeg pour le décodage · Traitement local
 
-[Studio 0.4 — fidélité et compression](#studio-04)
+[Écouter la source](examples/demo.mp3) · [Écouter le rendu](examples/song.wav) · [Partition CHIP](examples/score.chip) · [MIDI](examples/song.mid) · [JSON](examples/score.json)
 
-[Écouter la source](examples/demo.mp3) · [Écouter le rendu WAV](examples/song.wav) · [MIDI](examples/song.mid) · [Partition compacte](examples/score.chip) · [Partition lisible](examples/score.json)
+[Installation](#installation) · [Essai sur GTX 1050](#demucs-sur-gtx-1050) · [Studio 0.4](#studio-04) · [Vision du logiciel](docs/CHIP-STUDIO.md) · [Feuille de route](ROADMAP.md)
 
-[Essai Demucs sur GTX 1050 — mesures, installation et écoutes](#demucs-sur-gtx-1050)
+## Le prochain logiciel — CHIP Studio
 
-[Studio 0.3 — chant expressif, guitare polyphonique et correction assistée](#studio-03)
+Imaginons une séance sur *Kerosene*. Pendant le refrain, on isole la basse d’Ale. On ralentit à 70 % et on suit le doigté proposé sur le manche. On corrige une frette, on réactive la batterie de Pau et on passe la guitare de Daniela du son clair à la saturation. **La lecture continue au même endroit.** On peut enregistrer les mouvements des potentiomètres, annuler une correction et revenir au premier mix.
+
+C’est la cible de l’interface graphique. Aujourd’hui, les commandes produisent des fichiers et la page HTML permet de comparer deux écoutes. La tablature, le synthétiseur chanté et le mixeur en direct sont à construire.
+
+| Deux usages de la même partition | Question à résoudre |
+| --- | --- |
+| **CHIP Studio** | Quels détails du jeu des musiciens faut-il garder pour pouvoir changer d’instruments, de son et d’interprétation pendant la lecture ? |
+| **CHIP Tiny** | Jusqu’où peut-on réduire la partition tout en gardant le morceau reconnaissable ? |
+
+L’idée vient de [Mnemo](https://github.com/nikodindon/mnemo), des trackers et de la demoscene. Conserver les gestes musicaux permet de confier leur restitution à plusieurs générations de lecteurs. Une nouvelle simulation d’ampli pourrait ainsi servir à toute la bibliothèque. Pour retrouver un ancien rendu, il faudra aussi conserver les versions des moteurs, des banques et des réglages.
+
+### Ce que montrent déjà les essais
+
+Sur le Nitro équipé d’une GTX 1050, la version compacte de *Kerosene* tient dans **7 817 octets pour 3 min 26 s**. À taille égale, une disquette de 1 474 560 octets contiendrait théoriquement 188 partitions, soit près de onze heures de musique avant formatage et sans le lecteur.
+
+| Kerosene · MP3 original de 8 625 162 octets | CHIP gzip | CHIP compact | Gain sur la même partition |
+| --- | ---: | ---: | ---: |
+| Arrangement 0.3.1 avec CREPE et flûte | 18 156 | 7 817 | 56,9 % |
+| Arrangement 0.4 avec basse et batterie enrichies | 23 295 | 10 725 | 54,0 % |
+
+La transcription est une réinterprétation avec pertes. La compression compacte conserve les événements de la partition. Les 2 908 octets supplémentaires du second arrangement financent notamment les nuances rythmiques. [Détail des mesures et des limites](#encodage-et-mesures).
+
+**Premier jalon graphique** — Ouvrir un morceau existant, écouter les quatre pistes synchronisées, régler les niveaux et les panoramiques, isoler une piste puis sauvegarder et rouvrir le mix. [Voir les critères du premier prototype](ROADMAP.md#05).
 
 ## Première expérience avec le mode classique
 
@@ -279,7 +301,7 @@ Les trois profils ont produit les mêmes tailles de fichiers. La partition repr�
 
 ## Format Music IR
 
-Les fichiers CHIP contiennent le JSON de la partition compressé avec gzip. Les deux versions décrivent quatre listes d’événements `[début, durée, note MIDI]`. Les percussions utilisent les notes 36, 38 et 42.
+La version musicale décrit les événements. Le conteneur détermine comment ils sont stockés. Le lecteur accepte JSON, JSON gzip et CHP1 compact. Les trois versions musicales utilisent quatre listes d’événements `[début, durée, note MIDI]`.
 
 | Champ | v1 classique | v2 par défaut |
 | --- | --- | --- |
@@ -290,7 +312,7 @@ Les fichiers CHIP contiennent le JSON de la partition compressé avec gzip. Les 
 | tracks | lead, bass, pulse, drums | Identique |
 | annotations | key, chords | analysis = stereo ou stems |
 
-À 120 BPM, l’événement v2 `[192, 48, 69]` joue un la 440 Hz de 1,00 à 1,25 seconde. Les synthétiseurs lisent les deux versions. Un lecteur 0.1 ne sait pas lire la v2.
+À 120 BPM, l’événement v2 `[192, 48, 69]` joue un la 440 Hz de 1,00 à 1,25 seconde. La v3 reprend la grille v2 et ajoute le soliste, les vélocités et les courbes de hauteur. Elle permet des accords sur la piste guitare et des frappes simultanées en mode fidélité. Le nom du profil de rendu reste un choix du lecteur. Voir [Studio 0.3](#studio-03) et [Studio 0.4](#studio-04).
 
 ## Limites et validation
 
@@ -300,16 +322,16 @@ Le test `test_mix` superpose une mélodie de 32 notes, une basse, des impulsions
 
 ## Feuille de route
 
+[Consulter la feuille de route complète](ROADMAP.md) · [Scénarios et choix de conception](docs/CHIP-STUDIO.md)
+
+Les versions livrées restent utilisables depuis le terminal. Le prochain jalon reprend leurs sorties dans un premier mixeur graphique.
+
 - [x] **0.1 · Première écoute** — CLI, démo originale, analyse spectrale, quatre pistes, MIDI type 1, WAV, CHIP, comparaison locale et tests.
 - [x] **0.1.1 · Profils** — NES, Game Boy et SNES, sorties distinctes et relecture des anciennes partitions.
 - [x] **0.1.2 · Micro-informatique** — OPL3, Amiga et AWE32 avec timbres originaux, sans banque propriétaire.
 - [x] **0.2 · Transcription** — Suivi harmonique, attaques, stéréo, import des pistes séparées, intégration Demucs expérimentale et partition v2.
-- [ ] **0.2.1 · Validation** — Tester le raccourci `--demucs` de bout en bout, annoter de vrais extraits, mesurer les erreurs de notes, détecter les temps forts et suivre les changements de tempo.
 - [x] **0.3 · Studio** — Expression, polyphonie, nouveaux solistes et arbitrage optionnel des hauteurs.
-- [ ] **0.3.2 · Arrangement** — Repérer les motifs et les sections. Tester un LLM local via llama.cpp ou LiteLLM sur les événements symboliques. Valider ses propositions et conserver le mode sans modèle.
 - [x] **0.4 · Rythme et taille** — Batterie polyphonique, basse, vélocités et conteneur compact sans perte.
-- [ ] **0.4.1 · Taille** — Encoder les motifs répétés, les transpositions et les écarts temporels. Comparer à MIDI compressé et JSON gzip sur les mêmes partitions, en comptant séparément le lecteur.
-- [ ] **0.5 · Atelier** — Import graphique, écoute piste par piste, réglage des niveaux, édition des timbres, export tracker à étudier.
 
 ## Développement
 
@@ -505,4 +527,18 @@ Le lecteur 0.4 accepte les anciennes partitions. Le nouveau conteneur CHP1 regro
 | Copper Bullets v2 stéréo | 9 017 octets | 3 749 octets |
 | Sinister Smiles v2 stéréo | 10 712 octets | 4 481 octets |
 
-Ces mesures portent sur les partitions historiques sans Demucs. La taille de la version Studio de Kerosene reste à mesurer. La conversion initiale de l’audio vers les notes reste une réinterprétation avec pertes.
+Ces mesures portent sur les partitions historiques sans Demucs. Les mesures Studio suivantes proviennent du test sur le Nitro. La conversion initiale de l’audio vers les notes reste une réinterprétation avec pertes.
+
+### Kerosene sur le Nitro — 0.4.0
+
+Test sur Core i5-8300H et GTX 1050 4 Go, 80 BPM, AWE32 et flûte. La commande de recompression avec rendu a pris 9,284 s. Le traitement Studio combiné a pris 38,248 s à partir des pistes Demucs et de la partition CREPE déjà disponibles. Ces deux temps couvrent des opérations différentes.
+
+| Piste isolée | Événements | CHIP compact en octets |
+| --- | ---: | ---: |
+| Chant | 470 | 4 333 |
+| Guitare | 1 437 | 2 889 |
+| Basse | 343 | 1 281 |
+| Batterie | 1 522 | 3 065 |
+| Mix complet | 3 772 | 10 725 |
+
+Les fichiers isolés totalisent 11 568 octets. Encoder le tout ensemble économise 843 octets. Les tailles des solos incluent leurs propres métadonnées et ne constituent donc pas une ventilation exacte du fichier commun. Le mode miniature de l’arrangement précédent atteint 7 817 octets, soit environ 304 bits de partition par seconde. Ces mesures excluent le lecteur et ses ressources.
