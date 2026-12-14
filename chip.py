@@ -124,7 +124,7 @@ def synth(score, profile="nes"):
     rng = np.random.default_rng(42)
     step = OUT*60/score.get("ppq", 4)/score["bpm"]
     for name, events in score["tracks"].items():
-        for start, length, note in events:
+        for index, (start, length, note) in enumerate(events):
             part = audio[round(start*step):round((start+length)*step)]
             t = np.arange(len(part))/OUT
             phase = t*frequency(note)
@@ -140,7 +140,12 @@ def synth(score, profile="nes"):
                 duty = .25 if lead else .5
                 y = ((phase%1 < duty)-duty)*(.49 if lead else .15)
                 y *= .65+.35*np.exp(-18*t)
-            if score["version"] == 2:
+            if score["version"] == 3 and name == "lead":
+                from expressive import lead_voice
+                y = lead_voice(score, index, t, step, note, OUT)
+            if score["version"] == 3 and name == "pulse":
+                y *= .62
+            if score["version"] in (2, 3):
                 # Keep the vocal in front of the estimated backing parts.
                 y *= {"lead": 1.18, "bass": .78, "pulse": .62, "drums": .68}[name]
             part += y*np.clip(np.minimum(t*400, (len(t)/OUT-t)*140), 0, 1)
@@ -163,9 +168,17 @@ def midi(score):
         track = bytearray(b"\0\xff\x03"+bytes([len(name)])+name.encode())
         if channel == 0:
             track += b"\0\xff\x51\x03"+round(60e6/score["bpm"]).to_bytes(3, "big")
+        if score["version"] == 3:
+            from expressive import PROGRAMS, midi_events
+            program = {"lead": PROGRAMS[score["instrument"]], "pulse": 29}.get(name, program)
         if channel != 9:
             track += bytes([0, 192+channel, program])
         pos = 0
+        if score["version"] == 3:
+            for at, _, message in midi_events(score, name, events, channel, end):
+                track += vlq(at-pos)+message
+                pos = at
+            events = []
         for start, length, note in events:
             stop = min(end, (start+length)*scale)
             if start*scale >= stop:
@@ -218,7 +231,7 @@ def main():
         if src.suffix.lower() in (".chip", ".json"):
             raw = src.read_bytes()
             score = json.loads(gzip.decompress(raw) if raw.startswith(b"\x1f\x8b") else raw)
-            if score["version"] != 1 and not (score["version"] == 2 and score.get("ppq") == 96):
+            if score["version"] != 1 and not (score["version"] in (2, 3) and score.get("ppq") == 96):
                 parser.error("Version inconnue")
         elif args.classic:
             score = arrange(*analyze(decode(src), args.bpm))

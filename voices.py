@@ -48,7 +48,7 @@ def render(score, rate, gb=False):
     rng = np.random.default_rng(42)
     step = rate*60/score.get("ppq", 4)/score["bpm"]
     for name, events in score["tracks"].items():
-        for start, length, note in events:
+        for index, (start, length, note) in enumerate(events):
             begin = round(start*step)
             end = round((start+length)*step)
             tail = 0 if gb else int(rate*(.035 if name == "bass" else .11))
@@ -80,12 +80,17 @@ def render(score, rate, gb=False):
                 y = .44*sample(name, phase)*(.8+.2*np.exp(-28*t))
             else:
                 y = .24*sample(name, phase)*np.exp(-13*t)
-                if score["version"] == 2:
+                if score["version"] in (2, 3):
                     y += .13*sample("strings", phase)*np.exp(-1.7*t)
                 pan = .42 if start%2 else -.42
+            if score["version"] == 3 and name == "lead":
+                from expressive import lead_voice
+                y = lead_voice(score, index, t, step, note, rate)
+            if score["version"] == 3 and name == "pulse":
+                y *= .62
             release = .005 if gb else max(.005, tail/rate)
             y *= np.clip(np.minimum(t/.003, (len(t)/rate-t)/release), 0, 1)
-            if score["version"] == 2:
+            if score["version"] in (2, 3):
                 # Keep the vocal in front of the estimated backing parts.
                 y *= {"lead": 1.18, "bass": .78, "pulse": .62, "drums": .68}[name]
             part[:, 0] += y*(1-pan)

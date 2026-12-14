@@ -65,7 +65,7 @@ def render_retro(score, rate, profile):
         release = {"amiga": .004, "opl3": .035, "awe32": .16}[profile]
         if name == "bass":
             release = min(release, .03)
-        for start, length, note in events:
+        for index, (start, length, note) in enumerate(events):
             part = audio[round(start*step):round((start+length)*step+release*rate)]
             if not len(part):
                 continue
@@ -77,10 +77,15 @@ def render_retro(score, rate, profile):
             else:
                 phase = t*440*2**((note-69)/12)
                 y = voice(name, phase, t)
-                if name == "pulse" and score["version"] == 2 and profile == "awe32":
+                if name == "pulse" and score["version"] in (2, 3) and profile == "awe32":
                     y += .12*sample("strings", phase)*np.exp(-1.7*t)
+            if score["version"] == 3 and name == "lead":
+                from expressive import lead_voice
+                y = lead_voice(score, index, t, step, note, rate)
+            if score["version"] == 3 and name == "pulse":
+                y *= .62
             y *= np.clip(np.minimum(t/.003, (len(t)/rate-t)/release), 0, 1)
-            if score["version"] == 2:
+            if score["version"] in (2, 3):
                 # Keep the vocal in front of the estimated backing parts.
                 y *= {"lead": 1.18, "bass": .78, "pulse": .62, "drums": .68}[name]
             part[:, 0] += y*(1-pan)

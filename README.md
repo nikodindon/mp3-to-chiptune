@@ -4,11 +4,13 @@
 
 MP3 to Chiptune analyse un enregistrement et en tire une petite partition à quatre voix. Six profils permettent de comparer les couleurs sonores des consoles et des ordinateurs rétro. Une fois la partition créée, on peut supprimer la copie de travail du MP3 et changer le rendu à volonté.
 
-**Prototype 0.2.0** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
+**Prototype 0.3.0** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
 
 [Écouter la source](examples/demo.mp3) · [Écouter le rendu WAV](examples/song.wav) · [MIDI](examples/song.mid) · [Partition compacte](examples/score.chip) · [Partition lisible](examples/score.json)
 
 [Essai Demucs sur GTX 1050 — mesures, installation et écoutes](#demucs-sur-gtx-1050)
+
+[Studio 0.3 — chant expressif, guitare polyphonique et correction assistée](#studio-03)
 
 ## Première expérience avec le mode classique
 
@@ -290,7 +292,7 @@ Les fichiers CHIP contiennent le JSON de la partition compressé avec gzip. Les 
 
 ## Limites et validation
 
-Le mode stéréo exploite le placement des instruments. Il ne garantit pas une voix isolée. Sur une source mono, la piste latérale est silencieuse. Les chœurs, guitares centrées et harmoniques de basse peuvent perturber le chant. Chaque piste est monophonique, une seule percussion est retenue par attaque et le tempo MIDI reste global. La tonalité et les accords sont disponibles uniquement en mode classique.
+Le mode stéréo exploite le placement des instruments. Il ne garantit pas une voix isolée. Sur une source mono, la piste latérale est silencieuse. Les chœurs, guitares centrées et harmoniques de basse peuvent perturber le chant. Dans la v2, chaque piste est monophonique, une seule percussion est retenue par attaque et le tempo MIDI reste global. La tonalité et les accords sont disponibles uniquement en mode classique.
 
 Le test `test_mix` superpose une mélodie de 32 notes, une basse, des impulsions et une guitare synthétique décentrée plus forte. À tempo fixé, la hauteur au milieu de chaque note est correcte 32 fois sur 32 en mode stéréo et 0 fois en mode classique dans l’environnement de développement. Ce cas construit pour tester le masquage stéréo ne mesure ni les fausses notes intermédiaires ni la fidélité sur des chansons réelles.
 
@@ -301,7 +303,8 @@ Le test `test_mix` superpose une mélodie de 32 notes, une basse, des impulsions
 - [x] **0.1.2 · Micro-informatique** — OPL3, Amiga et AWE32 avec timbres originaux, sans banque propriétaire.
 - [x] **0.2 · Transcription** — Suivi harmonique, attaques, stéréo, import des pistes séparées, intégration Demucs expérimentale et partition v2.
 - [ ] **0.2.1 · Validation** — Tester le raccourci `--demucs` de bout en bout, annoter de vrais extraits, mesurer les erreurs de notes, détecter les temps forts et suivre les changements de tempo.
-- [ ] **0.3 · Arrangement** — Repérer les motifs et les sections. Tester un LLM local via llama.cpp ou LiteLLM sur les événements symboliques. Valider ses propositions et conserver le mode sans modèle.
+- [x] **0.3 · Studio** — Expression, polyphonie, nouveaux solistes et arbitrage optionnel des hauteurs.
+- [ ] **0.3.1 · Arrangement** — Repérer les motifs et les sections. Tester un LLM local via llama.cpp ou LiteLLM sur les événements symboliques. Valider ses propositions et conserver le mode sans modèle.
 - [ ] **0.4 · Taille** — Encoder les motifs répétés, les transpositions et les écarts temporels. Comparer à MIDI compressé et JSON gzip sur les mêmes partitions, en comptant séparément le lecteur.
 - [ ] **0.5 · Atelier** — Import graphique, écoute piste par piste, réglage des niveaux, édition des timbres, export tracker à étudier.
 
@@ -370,3 +373,51 @@ ffplay -nodisp -autoexit out/copper-crepe/song.wav
 ```
 
 Le rendu AWE32 conserve son timbre et les trois autres pistes. Le MIDI demande un son de synthétiseur (programme 80 en base zéro). Le timbre entendu dans un lecteur MIDI dépend de sa banque sonore. Les tests automatisés couvrent le traitement des prédictions et le routage avec un modèle simulé. La validation sur GPU et voix réelle reste à faire.
+
+## Studio 0.3
+
+Sur le Nitro GTX 1050, le test CREPE full sur CUDA (lot de 64) a pris 68,991 s pour Copper Bullets, commande complète comprise. YIN a produit 718 notes et CREPE 762. Les fenêtres de cinq secondes commençant à 80, 30 et 115 secondes présentent respectivement 1,29, 1,17 et 1,14 s de désaccords. Ces mesures ne déterminent pas quelle méthode chante juste.
+
+### Premier essai sans installation supplémentaire
+
+Reprendre la partition v2 du test CREPE ou remplacer copper-crepe par copper-yin. Demucs et CREPE ne sont pas relancés. Les deux WAV doivent provenir du même morceau et commencer au même instant que le mix.
+
+```bash
+source .venv/bin/activate
+python studio.py out/copper-crepe/score.chip separated/htdemucs_6s/copper \
+    --profile awe32 --lead flute -o out/studio-flute
+ffplay -nodisp -autoexit out/studio-flute/song.wav
+ffplay -nodisp -autoexit out/studio-flute/solo/song.wav
+```
+
+Choisir un nouveau répertoire pour chaque essai. Les instruments disponibles sont `flute`, `violin`, `sax` et `synth`. Le soliste est synthétisé par addition d’harmoniques dans les six profils. Le profil agit sur le reste de l’arrangement et les effets. Le MIDI demande le programme General MIDI correspondant au soliste.
+
+- La piste vocale conserve les notes de départ. Le niveau du chant pilote leur vélocité. Les écarts de hauteur fiables relevés par YIN sont repris par points espacés de 30 ms, dans la limite de 150 cents. Les glissandos entre deux notes distinctes peuvent rester discontinus.
+- Sur guitar.wav, le mode NumPy suit les pics persistants en limitant les harmoniques et les doublons. Quatre notes simultanées au maximum, durée minimale 90 ms. La piste précédente est conservée si rien ne passe les seuils. Les guitares saturées restent un cas difficile.
+- Le format CHIP v3 conserve les événements v2 à 96 PPQ, autorise les notes superposées sur pulse et ajoute instrument et expression. Chaque entrée d’expression correspond à une note du chant et contient la vélocité puis les couples position relative en ticks et écart en cents. Le MIDI fixe la plage de pitch bend à deux demi-tons et recentre le canal entre les notes.
+- Relire avec `python chip.py -snes out/studio-flute/score.chip -o out/studio-snes`. Les anciens fichiers restent lisibles. Studio prend une v2 en entrée pour garder une référence stable.
+
+### Guitare avec Basic Pitch en option
+
+Prévoir Python 3.11 dans un environnement distinct du Python 3.12 de Demucs. [Basic Pitch](https://github.com/spotify/basic-pitch) est appelé dans un sous-processus. Cette option remplace le détecteur NumPy.
+
+```bash
+python3.11 -m venv .venv-basic
+.venv-basic/bin/python -m pip install basic-pitch
+python studio.py out/copper-crepe/score.chip separated/htdemucs_6s/copper \
+    --basic-python .venv-basic/bin/python --lead flute -o out/studio-basic
+```
+
+### Comparaison assistée avec Qwen en option
+
+Avec un serveur de chat compatible OpenAI déjà lancé, remplacer le nom du modèle par son identifiant réel. Le serveur par défaut est local. Pour LiteLLM, préciser `--url` avec la racine finissant par /v1 et définir CHIP_API_KEY si nécessaire.
+
+```bash
+python studio.py out/copper-crepe/score.chip separated/htdemucs_6s/copper \
+    --alternate out/copper-yin/score.chip --model qwen \
+    --url http://127.0.0.1:8080/v1 --lead flute -o out/studio-qwen
+```
+
+Le serveur reçoit uniquement des groupes de notes et leurs voisines. Pour chaque désaccord couvrant au moins 65 % de la note de départ, il peut conserver sa hauteur ou choisir celle de l’autre transcription. Une réponse JSON invalide interrompt la conversion. Le journal changes.json contient les triplets indice, ancienne note et nouvelle note. Les changements ne sont pas des corrections certifiées. Comparer à l’oreille avec le premier essai.
+
+Validation sur données synthétiques pour la polyphonie, les nuances, le MIDI, la relecture et les six profils. Le serveur de test est simulé. Basic Pitch et un vrai serveur Qwen restent à évaluer sur les pistes Demucs.
