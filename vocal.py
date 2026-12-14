@@ -48,6 +48,10 @@ def pitch_frames(samples):
 def vocal_notes(samples, bpm):
     pitch, error, rms = pitch_frames(samples).T
     voiced = (error < .30) & (rms > max(.0005, .045*np.percentile(rms, 95)))
+    return segment(pitch, voiced, len(samples), bpm)
+
+
+def segment(pitch, voiced, size, bpm):
     # Fit a stable integer note to a phrase, allowing brief vibrato excursions.
     keys = np.arange(39, 85)
     loss = np.minimum((pitch[:, None]-keys)**2, 4.)
@@ -67,22 +71,42 @@ def vocal_notes(samples, bpm):
         notes[i] = keys[best] if best < len(keys) else -1
         best = history[i, best]
     edges = np.r_[0, np.flatnonzero(np.diff(notes))+1, len(notes)]
-    ticks = np.rint(np.minimum(edges*HOP, len(samples))*bpm*96/(60*chip.RATE)).astype(int)
+    ticks = np.rint(np.minimum(edges*HOP, size)*bpm*96/(60*chip.RATE)).astype(int)
     return [[int(ticks[i]), int(ticks[i+1]-ticks[i]), int(notes[start])]
             for i, start in enumerate(edges[:-1])
             if notes[start] >= 0 and edges[i+1]-start >= 6]
 
 
-def refine(score, samples):
+def disagreements(first, second, bpm, size):
+    """Rank 5 s blocks by time with a pitch difference >= 1 semitone."""
+    n = (size+HOP-1)//HOP
+    def grid(events):
+        values = np.full(n, -1, dtype=int)
+        for start, duration, key in events:
+            scale = 6000/(96*bpm)
+            values[round(start*scale):round((start+duration)*scale)] = key
+        return values
+    a, b = grid(first), grid(second)
+    mismatch = (a >= 0) & (b >= 0) & (a != b)
+    counts = np.add.reduceat(mismatch, np.arange(0, n, 500))
+    return [(int(i)*5, int(counts[i])/100) for i in np.argsort(-counts)[:3] if counts[i]]
+
+
+def refine(score, samples, tracker="yin", device="auto", batch_size=64):
     if score.get("version") != 2 or score.get("ppq") != 96:
         raise ValueError("Partition v2 à 96 PPQ requise")
     size = score["samples16k"]
     if abs(size-len(samples)) > chip.RATE//10:
         raise ValueError("La piste vocale doit être synchronisée avec la partition")
-    lead = vocal_notes(samples[:size], score["bpm"])
+    if tracker == "crepe":
+        from crepe_pitch import track
+        pitch, voiced = track(samples[:size], device, batch_size)
+        lead = segment(pitch, voiced, size, score["bpm"])
+    else:
+        lead = vocal_notes(samples[:size], score["bpm"])
     if not lead:
         raise ValueError("Aucune note vocale détectée")
-    return dict(score, vocal_tracker="yin", tracks=dict(score["tracks"], lead=lead))
+    return dict(score, vocal_tracker=tracker, tracks=dict(score["tracks"], lead=lead))
 
 
 def main():
@@ -91,20 +115,33 @@ def main():
     parser.add_argument("vocals", type=Path)
     parser.add_argument("-o", type=Path, required=True)
     parser.add_argument("--profile", choices=chip.PROFILES, default="awe32")
+    parser.add_argument("--tracker", choices=("yin", "crepe"), default="yin")
+    parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
+    parser.add_argument("--batch-size", type=int, default=64)
     args = parser.parse_args()
+    if args.batch_size < 1:
+        parser.error("--batch-size doit être positif")
     try:
         for folder in (args.o, args.o/"solo"):
             if folder.resolve() in (args.score.resolve().parent, args.vocals.resolve().parent):
                 parser.error("Choisir un dossier distinct des sources")
         score = json.loads(gzip.decompress(args.score.read_bytes()))
-        result = refine(score, chip.decode(args.vocals))
+        samples = chip.decode(args.vocals)
+        result = refine(score, samples, args.tracker, args.device, args.batch_size)
+        if args.tracker == "crepe":
+            size = score["samples16k"]
+            reference = vocal_notes(samples[:size], score["bpm"])
+            print("Notes YIN / CREPE", len(reference), "/", len(result["tracks"]["lead"]))
+            for start, duration in disagreements(reference, result["tracks"]["lead"],
+                                                 score["bpm"], size):
+                print(f"À comparer à {start} s : {duration:.2f} s de hauteurs différentes sur 5 s")
         chip.export(result, args.o, args.profile)
         solo = dict(result, tracks={k: v if k == "lead" else []
                                     for k, v in result["tracks"].items()})
         chip.export(solo, args.o/"solo", args.profile)
         print("Notes du chant", len(score["tracks"]["lead"]), "→", len(result["tracks"]["lead"]))
         print(args.o/"song.wav", args.o/"solo/song.wav")
-    except (ValueError, KeyError, OSError, EOFError, subprocess.CalledProcessError) as exc:
+    except (ValueError, RuntimeError, KeyError, OSError, EOFError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
 
 

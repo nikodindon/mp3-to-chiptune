@@ -338,3 +338,35 @@ ffplay -nodisp -autoexit -ss 30 -t 20 out/copper-yin/song.wav
 ```
 
 Le suivi inspiré de YIN mesure la périodicité tous les 10 ms. Un lissage temporel limite les changements de note dus au vibrato. Les segments de moins de 60 ms sont écartés. Le mode reste expérimental et monophonique. Les chœurs, les glissandos et les syllabes rapides peuvent provoquer des erreurs. Le nombre de notes affiché sert au diagnostic et ne mesure pas la justesse. Les sorties de chaque essai remplacent celles du même dossier. L’ancienne partition est conservée dans son dossier d’origine.
+
+### Comparer CREPE et YIN sur le chant isolé
+
+Le mode neuronal optionnel utilise [torchcrepe](https://github.com/maxrmorrison/torchcrepe) et son modèle full. Il partage avec YIN la grille de 10 ms et le lissage final. Les trames silencieuses ou de périodicité inférieure à 0,30 sont écartées. YIN reste le choix par défaut.
+
+Depuis l’environnement du test Demucs, avec PyTorch et torchaudio déjà installés, lancer les commandes suivantes. Le premier argument reprend la partition de référence et le dossier de sortie est distinct de celui de YIN.
+
+```bash
+source .venv/bin/activate
+python -m pip install torchcrepe
+python -m pip check
+python vocal.py out/copper-demucs-awe32/score.chip \
+    separated/htdemucs_6s/copper/vocals.wav \
+    --tracker crepe --device cuda --batch-size 64 \
+    --profile awe32 -o out/copper-crepe
+```
+
+En cas de mémoire insuffisante, essayer `--batch-size 16`, puis `--device cpu`. Le script recalcule YIN en mémoire et indique jusqu’à trois fenêtres de cinq secondes où les deux lignes chantées diffèrent le plus. Il compte uniquement les instants où les deux méthodes jouent une note. Un désaccord ne permet pas de désigner la méthode la plus juste.
+
+Remplacer 30 par la seconde de départ indiquée dans le terminal. Écouter successivement la voix, le solo YIN du test précédent et le solo CREPE.
+
+```bash
+depart=30
+for piste in separated/htdemucs_6s/copper/vocals.wav out/copper-yin/solo/song.wav out/copper-crepe/solo/song.wav
+do
+    echo "$piste"
+    ffplay -nodisp -autoexit -ss "$depart" -t 5 "$piste"
+done
+ffplay -nodisp -autoexit out/copper-crepe/song.wav
+```
+
+Le rendu AWE32 conserve son timbre et les trois autres pistes. Le MIDI demande un son de synthétiseur (programme 80 en base zéro). Le timbre entendu dans un lecteur MIDI dépend de sa banque sonore. Les tests automatisés couvrent le traitement des prédictions et le routage avec un modèle simulé. La validation sur GPU et voix réelle reste à faire.
