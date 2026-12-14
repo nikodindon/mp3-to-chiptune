@@ -107,7 +107,13 @@ def arrange(bpm, key, rows, floor, samples):
     return dict(version=1, bpm=bpm, key=key, samples16k=samples, chords=chords, tracks=tracks)
 
 
-def synth(score):
+def synth(score, profile="nes"):
+    if profile in ("gb", "snes"):
+        from voices import render
+        return render(score, OUT, gb=profile == "gb")
+    if profile != "nes":
+        raise ValueError("Profil inconnu")
+
     audio = np.zeros(score["samples16k"]*2, dtype=np.float32)
     rng = np.random.default_rng(42)
     step = OUT*15/score["bpm"]
@@ -162,16 +168,17 @@ def midi(score):
     return data
 
 
-def export(score, folder):
+def export(score, folder, profile="nes"):
     folder.mkdir(exist_ok=True, parents=True)
-    (folder/"listen.html").write_bytes(Path(__file__).with_name("listen.html").read_bytes())
+    page = Path(__file__).with_name("listen.html").read_text(encoding="utf-8")
+    (folder/"listen.html").write_text(page.replace("8-bit", profile.upper()), encoding="utf-8")
     raw = json.dumps(score, separators=(",", ":")).encode()
     (folder/"score.json").write_bytes(raw)
     (folder/"score.chip").write_bytes(gzip.compress(raw, mtime=0))
     (folder/"song.mid").write_bytes(midi(score))
     with wave.open(str(folder/"song.wav"), "wb") as stream:
-        stream.setparams((1, 2, OUT, 0, "NONE", ""))
-        stream.writeframes(synth(score).tobytes())
+        stream.setparams((1 if profile == "nes" else 2, 2, OUT, 0, "NONE", ""))
+        stream.writeframes(synth(score, profile).tobytes())
 
 
 def main():
@@ -179,9 +186,18 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("-o", type=Path)
     parser.add_argument("--bpm", type=float)
+    modes = parser.add_mutually_exclusive_group()
+    for profile in ("nes", "gb", "snes"):
+        flags = ["-"+profile, "--"+profile]
+        if profile == "gb":
+            flags.extend(["-gameboy", "--gameboy"])
+        modes.add_argument(*flags, dest="profile", action="store_const", const=profile,
+                           help="Synthèse " + profile.upper())
+    parser.set_defaults(profile="nes")
     args = parser.parse_args()
     src = args.source
-    folder = args.o or Path("out")/src.stem
+    suffix = "" if args.profile == "nes" else "-"+args.profile
+    folder = args.o or Path("out")/(src.stem+suffix)
     try:
         if args.bpm is not None and not 40 <= args.bpm <= 240:
             parser.error("Tempo attendu entre 40 et 240")
@@ -195,8 +211,8 @@ def main():
         if any(src.resolve() == (folder/file).resolve() for file in
                ("listen.html", "score.chip", "score.json", "song.mid", "song.wav")):
             parser.error("Choisir un autre dossier de sortie avec -o")
-        export(score, folder)
-        print(score["bpm"], "BPM ·", score["key"], "·", folder)
+        export(score, folder, args.profile)
+        print(args.profile.upper(), score["bpm"], "BPM ·", score["key"], "·", folder)
         for file in (src, folder/"score.chip", folder/"song.mid", folder/"song.wav"):
             print(f"{file.stat().st_size:10,d} octets  {file}")
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:

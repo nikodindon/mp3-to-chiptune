@@ -2,9 +2,9 @@
 
 **Combien d’octets faut-il pour reconnaître une chanson ?**
 
-MP3 to Chiptune analyse un enregistrement et en tire une petite partition à quatre voix. Un synthétiseur la rejoue avec deux ondes impulsionnelles, une basse triangulaire et des percussions synthétiques. Une fois la partition créée, on peut supprimer la copie de travail du MP3 et changer le rendu à volonté.
+MP3 to Chiptune analyse un enregistrement et en tire une petite partition à quatre voix. Trois synthétiseurs permettent de comparer les couleurs sonores NES, Game Boy et Super Nintendo. Une fois la partition créée, on peut supprimer la copie de travail du MP3 et changer le rendu à volonté.
 
-**Prototype 0.1** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
+**Prototype 0.1.1** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
 
 [Écouter la source](examples/demo.mp3) · [Écouter le rendu WAV](examples/song.wav) · [MIDI](examples/song.mid) · [Partition compacte](examples/score.chip) · [Partition lisible](examples/score.json)
 
@@ -51,6 +51,30 @@ Start-Process .\out\demo\listen.html
 
 Sous Windows, remplace ensuite `python` par `.\.venv\Scripts\python.exe` si l’environnement est inactif.
 
+## Choisir une console
+
+```bash
+python chip.py -nes morceau.mp3
+python chip.py -gb morceau.mp3
+python chip.py -snes morceau.mp3
+```
+
+| Option | Son | Dossier par défaut |
+| --- | --- | --- |
+| `-nes` ou aucune | Rendu original mono, deux impulsions, triangle et percussions | `out/morceau/` |
+| `-gb` ou `-gameboy` | Impulsions 50 % et 12,5 %, basse sur 32 points à 4 bits, bruit et panoramique | `out/morceau-gb/` |
+| `-snes` | Échantillons PCM bouclés, vibrato, cordes, percussions et écho stéréo | `out/morceau-snes/` |
+
+Les options acceptent aussi deux tirets. Choisis un seul profil par commande. Avec `-o`, utilise des dossiers distincts pour conserver chaque version.
+
+**Changer de son sans refaire l’analyse** prend une seule commande après la première conversion.
+
+```bash
+python chip.py -snes out/morceau/score.chip -o out/remix
+```
+
+Le profil change le WAV et son libellé dans la page d’écoute. Le MIDI et la partition CHIP v1 restent communs aux trois rendus. La version SNES fabrique ses propres échantillons courts à partir d’harmoniques et ajoute des cordes à partir des notes de l’arpège. Aucun fichier de jeu, ROM ou banque sonore externe requis. Ces styles sont des interprétations libres, sans émulation matérielle exacte. Le choix du profil ne corrige pas les erreurs de transcription.
+
 ## Convertir et comparer
 
 ```bash
@@ -82,7 +106,7 @@ Le rendu d’une partition existante nécessite uniquement Python et NumPy. Le t
 1. **Décodage** — FFmpeg convertit le morceau en mono à 16 kHz.
 2. **Analyse** — Une fenêtre de 128 ms avance toutes les 10 ms. Le moteur mesure les pics spectraux par demi-ton, estime le tempo par autocorrélation des attaques et compare la distribution des notes à des profils majeurs et mineurs.
 3. **Arrangement** — Sur une grille de doubles croches, le moteur choisit une note dominante par registre, fusionne les notes voisines identiques et estime une triade toutes les huit cases. Il compose un arpège et une batterie régulière sur les passages actifs.
-4. **Synthèse** — Le moteur rejoue la partition en PCM mono 16 bits à 32 kHz. Une graine fixe stabilise le bruit des percussions. Le style évoque les consoles 8 bits sans émuler une puce précise.
+4. **Synthèse** — Le moteur rejoue la partition en PCM 16 bits à 32 kHz. Une graine fixe stabilise le bruit des percussions. Le tableau décrit le profil NES par défaut.
 
 | Piste | Origine | Son | Canal MIDI |
 | --- | --- | --- | ---: |
@@ -117,10 +141,11 @@ Aucun modèle ni service distant ne participe à la version 0.1. Le premier obje
 ## Feuille de route
 
 - [x] **0.1 · Première écoute** — CLI, démo originale, analyse spectrale, quatre pistes, MIDI type 1, WAV, CHIP, comparaison locale et tests.
+- [x] **0.1.1 · Profils** — NES, Game Boy et SNES, sorties distinctes et relecture des anciennes partitions.
 - [ ] **0.2 · Transcription** — Caler le premier temps, détecter les répétitions de notes, suivre les changements de tempo et proposer une séparation optionnelle voix/basse/batterie. Comparer les erreurs de notes sur des extraits annotés.
 - [ ] **0.3 · Arrangement** — Repérer les motifs et les sections. Tester un LLM local via llama.cpp ou LiteLLM sur les événements symboliques. Valider ses propositions et conserver le mode sans modèle.
 - [ ] **0.4 · Taille** — Encoder les motifs répétés, les transpositions et les écarts temporels. Comparer à MIDI compressé et JSON gzip sur les mêmes partitions, en comptant séparément le lecteur.
-- [ ] **0.5 · Atelier** — Import graphique, écoute piste par piste, réglage des niveaux, presets Game Boy et OPL3, export tracker à étudier.
+- [ ] **0.5 · Atelier** — Import graphique, écoute piste par piste, réglage des niveaux, preset OPL3, export tracker à étudier.
 
 ## Développement
 

@@ -41,3 +41,23 @@ class Conversion(unittest.TestCase):
     def test_vlq(self):
         self.assertEqual(chip.vlq(128), b"\x81\x00")
         self.assertEqual(chip.vlq(16383), b"\xff\x7f")
+
+    def test_profiles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            score = json.loads((Path(__file__).parent/"examples/score.json").read_bytes())
+            score["samples16k"] = chip.RATE
+            self.assertTrue(np.array_equal(chip.synth(score), chip.synth(score, "nes")))
+            outputs = set()
+            for profile in ("nes", "gb", "snes"):
+                chip.export(score, folder, profile)
+                with chip.wave.open(str(folder/"song.wav")) as audio:
+                    self.assertEqual(audio.getnchannels(), 1 if profile == "nes" else 2)
+                    self.assertEqual(audio.getnframes(), chip.OUT)
+                    data = audio.readframes(chip.OUT)
+                self.assertEqual(data, chip.synth(score, profile).tobytes())
+                if profile != "nes":
+                    samples = np.frombuffer(data, "<i2").reshape(-1, 2)
+                    self.assertTrue(np.any(samples[:, 0] != samples[:, 1]))
+                outputs.add(data)
+            self.assertEqual(len(outputs), 3)
