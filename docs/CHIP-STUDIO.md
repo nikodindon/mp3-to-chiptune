@@ -2,7 +2,7 @@
 
 [Accueil](../README.md) · [Feuille de route](../ROADMAP.md)
 
-**Statut — proposition de conception.** Le prototype 0.4 sait transcrire et rendre une partition hors ligne. Ce document décrit le logiciel que nous voulons en tirer. CHIP Studio et CHIP Tiny sont deux usages d’un même projet. Les noms, l’architecture interne et les budgets restent ouverts aux essais.
+**Statut — proposition de conception.** Le prototype 0.5 permet de mixer les pistes prérendues dans le navigateur. Ce document décrit le logiciel que nous voulons en tirer. CHIP Studio et CHIP Tiny sont deux usages d’un même projet. Les noms, l’architecture interne et les budgets restent ouverts aux essais.
 
 ## Une séance complète
 
@@ -38,7 +38,7 @@ Une interface de séquenceur inspirée des trackers Amiga et des studios MIDI de
 | Ralentir ou transposer | Permettre de travailler le rythme indépendamment de la hauteur. En vue tablature, signaler les doigtés devenus impossibles |
 | Enregistrer un geste | Écrire une courbe d’automatisation éditable et permettre l’annulation sans perdre le mix précédent |
 
-Le premier mixeur pourra jouer des WAV synchronisés. Les solos actuels sont normalisés séparément, leurs niveaux d’origine sont donc perdus. Pour retrouver le mix, il faudra exporter des pistes avec un gain commun et appliquer les effets partagés après sommation. Le remplacement de notes ou d’instruments en direct nécessitera ensuite un moteur piloté par événements.
+Le mixeur 0.5 joue des WAV synchronisés recalculés à gain commun. Les solos historiques de la CLI sont normalisés séparément et ne conviennent pas à cette sommation. Les effets linéaires actuels sont répartis sur les pistes. Les futurs effets de bus non linéaires devront être appliqués après sommation. Le remplacement de notes ou d’instruments en direct nécessitera ensuite un moteur piloté par événements.
 
 ## Décrire le jeu des musiciens
 

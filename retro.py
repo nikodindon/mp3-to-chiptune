@@ -53,7 +53,7 @@ def ambience(audio, rate):
         audio[n:] += (.14*np.exp(-ms/185))*dry[:-n, ::1 if k%2 else -1]
 
 
-def render_retro(score, rate, profile):
+def render_retro(score, rate, profile, *, raw=False):
     audio = np.zeros((score["samples16k"]*2, 2), dtype=np.float32)
     step = rate*60/score.get("ppq", 4)/score["bpm"]
     rng = np.random.default_rng(42)
@@ -103,4 +103,6 @@ def render_retro(score, rate, profile):
             part[:, 1] += y*(1+pan)
     if profile == "awe32":
         ambience(audio, rate)
+    if raw:
+        return audio
     return (audio*(30000/max(.01, abs(audio).max()))).astype("<i2")

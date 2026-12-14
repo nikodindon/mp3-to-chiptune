@@ -2,7 +2,7 @@
 
 [README](README.md) · [Conception du studio](docs/CHIP-STUDIO.md) · [Mesures actuelles](README.md#encodage-et-mesures)
 
-**Point de départ — prototype 0.4.0.** Les commandes de transcription et de rendu fonctionnent hors ligne. La première livraison graphique vise une séance de mixage complète. Les numéros suivants proposent un ordre de développement, sans échéance annoncée. Ils sont indépendants des versions de la partition Music IR et du conteneur CHP1.
+**Version 0.5.0 — console locale.** Lancer `python mixer.py`. La recette audio sur le Nitro reste à réaliser. Les numéros suivants proposent un ordre de développement, sans échéance annoncée. Ils sont indépendants des versions de la partition Music IR et du conteneur CHP1.
 
 ## Démonstration cible
 
@@ -12,10 +12,10 @@ Ouvrir *Kerosene*, boucler un refrain, isoler la basse et la ralentir à 70 %. C
 
 | État | Périmètre |
 | --- | --- |
-| Livré | CLI, comparaison HTML, six profils rétro, MIDI, WAV, CHIP v1 à v3, compression compacte vérifiée |
+| Livré | Console graphique locale, CLI, comparaison HTML, six profils rétro, MIDI, WAV, CHIP v1 à v3, compression compacte vérifiée |
 | Essayé sur le Nitro | Séparation Demucs manuelle par segments de 4 s, import des pistes, YIN, CREPE CUDA, Studio et mode fidélité |
 | Expérimental | Raccourci Demucs automatique, Basic Pitch, arbitrage symbolique par serveur local, fiabilité des classes de percussions |
-| À construire | Interface graphique, transport temps réel, gestes instrumentaux, tablatures, effets interactifs, voix chantée et budgets stricts |
+| À construire | Synthèse par événements en temps réel, gestes instrumentaux, tablatures, effets interactifs, voix chantée et budgets stricts |
 
 ## 0.5
 
@@ -23,13 +23,13 @@ Ouvrir *Kerosene*, boucler un refrain, isoler la basse et la ralentir à 70 %. C
 
 **But.** Ouvrir une partition déjà produite et écouter ses quatre pistes immédiatement après la préparation initiale. Garder la CLI comme moyen de reproduire les tests.
 
-- [ ] **0.5.0 — Pistes synchronisées.** Extraire le rendu de chaque piste avant normalisation finale. Garder un gain commun, appliquer les effets partagés sur le bus de sortie et conserver le mode de restitution historique. Créer une session de démonstration à partir des fichiers du dépôt.
-- [ ] **0.5.1 — Transport.** Ouvrir une session ou une partition, afficher position, durée et curseur commun. Ajouter lecture, pause, déplacement, boucle A/B et raccourcis clavier. Tester les reprises au milieu d’une note tenue.
-- [ ] **0.5.2 — Console.** Quatre tranches pour chant, guitare, basse et batterie. Faders, panoramiques, mute, solo, indicateurs de crête et gain général. Lisser les transitions et permettre une remise à zéro.
-- [ ] **0.5.3 — Session persistante.** Sauvegarder les réglages, boucles et chemins relatifs. Gérer les sources manquantes, l’annulation et les variantes A/B. Exporter le mix WAV ainsi que les quatre pistes alignées.
-- [ ] **0.5.4 — Import audio.** Intégrer la conversion existante dans une tâche de fond avec progression, annulation et cache. Accepter MP3, WAV, dossier Demucs et fichiers CHIP. Exposer les réglages CPU/GPU, profils, fidélité et compression.
+- [x] **0.5.0 — Pistes synchronisées.** Extraire le rendu de chaque piste avant normalisation finale. Garder un gain commun, répartir les effets linéaires sur les pistes avant sommation et conserver le mode de restitution historique. Créer une session de démonstration à partir des fichiers du dépôt.
+- [x] **0.5.1 — Transport.** Ouvrir une session ou une partition, afficher position, durée et curseur commun. Ajouter lecture, pause, déplacement, boucle A/B et raccourcis clavier. Tester les reprises au milieu d’une note tenue.
+- [x] **0.5.2 — Console.** Quatre tranches pour chant, guitare, basse et batterie. Faders, panoramiques, mute, solo, indicateurs de crête et gain général. Lisser les transitions et permettre une remise à zéro.
+- [x] **0.5.3 — Session persistante.** Sauvegarder les réglages, les boucles et la partition. Intégrer la partition portable et rattacher la référence, l’annulation et les variantes A/B. Exporter le mix WAV ainsi que les quatre pistes alignées.
+- [x] **0.5.4 — Import audio.** Intégrer la conversion existante dans une tâche de fond avec progression, annulation et cache. Accepter MP3, WAV, dossier Demucs et fichiers CHIP. Exposer les réglages CPU/GPU, profils, fidélité et compression.
 
-**Recette.** Sur Linux Mint, ouvrir la démo du dépôt puis une partition locale de Kerosene. Lancer dix boucles, déplacer les faders, couper et réactiver chaque piste sans dérive du curseur. Vérifier la somme des pistes avant effets et normalisation. Réouvrir la session, comparer les réglages et la durée du WAV exporté. Rester utilisable sans GPU pour la lecture. Publier les mesures des interruptions audio et du délai entre geste et son.
+**Recette à valider sur matériel réel.** Sur Linux Mint, ouvrir la démo du dépôt puis une partition locale de Kerosene. Lancer dix boucles, déplacer les faders, couper et réactiver chaque piste sans dérive du curseur. Vérifier la somme des pistes avant effets et normalisation. Réouvrir la session, comparer les réglages et la durée du WAV exporté. Rester utilisable sans GPU pour la lecture. Publier les mesures des interruptions audio et du délai entre geste et son.
 
 ## 0.6 — Séquenceur et édition en lecture
 

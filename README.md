@@ -4,17 +4,54 @@
 
 MP3 to Chiptune transforme un enregistrement en une partition compacte à quatre pistes. Le même fichier CHIP peut sonner comme une NES, une Game Boy, une Super Nintendo, une carte OPL3, un Amiga ou une AWE32. Le lecteur reconstruit le son à partir des événements musicaux. Une fois la partition créée, il peut la rejouer sans le MP3, Demucs, CREPE ni GPU.
 
-**Aujourd’hui · Prototype 0.4.0** · Python 3.10+ · NumPy · FFmpeg pour le décodage · Traitement local
+**Aujourd’hui · Prototype 0.5.0** · Python 3.10+ · NumPy · FFmpeg pour le décodage · Traitement local
 
 [Écouter la source](examples/demo.mp3) · [Écouter le rendu](examples/song.wav) · [Partition CHIP](examples/score.chip) · [MIDI](examples/song.mid) · [JSON](examples/score.json)
 
-[Installation](#installation) · [Essai sur GTX 1050](#demucs-sur-gtx-1050) · [Studio 0.4](#studio-04) · [Vision du logiciel](docs/CHIP-STUDIO.md) · [Feuille de route](ROADMAP.md)
+[Console graphique](#console-graphique-05) · [Installation](#installation) · [Essai sur GTX 1050](#demucs-sur-gtx-1050) · [Studio 0.4](#studio-04) · [Vision du logiciel](docs/CHIP-STUDIO.md) · [Feuille de route](ROADMAP.md)
 
-## Le prochain logiciel — CHIP Studio
+## Console graphique 0.5
+
+Depuis le dépôt, avec l’environnement Python activé, lancer le mixeur local.
+
+```bash
+python mixer.py
+```
+
+Le navigateur ouvre [CHIP Studio](http://127.0.0.1:8765) et charge la démo. Le serveur écoute uniquement sur 127.0.0.1. Garder le terminal ouvert. Arrêter avec Ctrl+C. Pour ouvrir directement le fichier créé sur le Nitro, utiliser cette commande à la place.
+
+```bash
+python mixer.py out/kerosene-both/score.chip
+```
+
+Aucune nouvelle dépendance Python. Un navigateur récent avec Web Audio est nécessaire. Pour choisir un autre port ou empêcher l’ouverture automatique, utiliser `python mixer.py --port 8766 --no-browser`. Un seul traitement à la fois par serveur.
+
+### Première écoute
+
+1. **Lecture** ou Espace lance les quatre pistes. Cliquer sur une onde pour se déplacer. Poser les repères A et B pendant la lecture, puis activer la boucle avec L. Le bouton de retour rejoint A quand la boucle est active.
+2. **S** isole une ou plusieurs pistes et **M** les coupe. Régler volumes, panoramiques et master. Le vumètre est indicatif. En cas d’écrêtage signalé à l’export, baisser le master.
+3. **Mémoriser le mix**, modifier les réglages et utiliser **Comparer** pour alterner entre deux balances au même instant. **Original** passe au fichier source quand il est disponible. Pour une partition seule, sélectionner le MP3 correspondant.
+4. **Sauver la session** télécharge un JSON portable contenant la partition, le profil, la position, les repères, la boucle, les réglages et le mix mémorisé. Le rouvrir dans **Importer**. L’enregistrement de référence est à rattacher séparément. Garder les fichiers de session en local.
+5. **Exporter** propose le mix WAV stéréo complet avec les faders, panoramiques, solos, mutes et master actuels. La boucle et l’écoute de référence n’affectent pas le rendu. Les pistes WAV individuelles sont synchronisées avant faders avec gain commun. Les exports MIDI et CHIP représentent la partition, sans les réglages de la console.
+
+### Import et traitement
+
+- Ouvrir un fichier CHIP, une partition JSON, une session ou un enregistrement MP3, WAV ou FLAC. Pour une nouvelle analyse audio, ouvrir les réglages et indiquer éventuellement le tempo, le dossier Demucs du morceau ou le lancement de Demucs (CPU/CUDA, segments de 2, 4 ou 6 secondes). L’installation Demucs reste facultative.
+- Pour réutiliser les pistes du Nitro, sélectionner le mix puis le dossier contenant directement vocals.wav, guitar.wav (ou other.wav), bass.wav et drums.wav. La fidélité active le suivi harmonique et la batterie enrichie. Pour retrouver précisément le chant CREPE ou YIN déjà calculé en CLI, importer le CHIP Studio existant.
+- Le serveur prépare les pistes en arrière-plan, affiche les étapes et conserve un cache temporaire jusqu’à sa fermeture. L’import est limité à 1 Gio et le rendu à 15 minutes. Prévoir de la RAM et de l’espace temporaire, surtout avec Demucs. Utiliser uniquement des partitions et sessions de confiance.
+- Changer de profil relance la synthèse depuis la partition et suspend la lecture. Le mixage est interactif. Les modifications note par note et les pédales en lecture restent prévues pour les prochaines versions.
+
+### Validation de la console
+
+`python -m unittest -q` couvre notamment la somme des pistes à gain commun sur les six profils, le serveur, l’import audio, le cache et le chargement CHIP. Sur la partition historique v2 de Copper Bullets, les quatre WAV AWE32 contiennent chacun 7 086 950 trames à 32 kHz. Les effets linéaires existants sont calculés séparément sur chaque piste avant la console. À réglages neutres, leur somme restitue le bus original à un gain et aux arrondis PCM près. Les panoramiques s’appliquent après ces effets.
+
+Pour la recette sur matériel réel, vérifier dix tours de boucle, la reprise après déplacement, le mix mémorisé et la réouverture de la session. Comparer les WAV sur la même installation. La mesure de latence et la vérification d’écoute sur le Nitro restent ouvertes.
+
+## La suite de CHIP Studio
 
 Imaginons une séance sur *Kerosene*. Pendant le refrain, on isole la basse d’Ale. On ralentit à 70 % et on suit le doigté proposé sur le manche. On corrige une frette, on réactive la batterie de Pau et on passe la guitare de Daniela du son clair à la saturation. **La lecture continue au même endroit.** On peut enregistrer les mouvements des potentiomètres, annuler une correction et revenir au premier mix.
 
-C’est la cible de l’interface graphique. Aujourd’hui, les commandes produisent des fichiers et la page HTML permet de comparer deux écoutes. La tablature, le synthétiseur chanté et le mixeur en direct sont à construire.
+La console 0.5 permet déjà de mixer et de boucler les pistes. La tablature, le changement de vitesse, les automations et la synthèse chantée restent des objectifs.
 
 | Deux usages de la même partition | Question à résoudre |
 | --- | --- |
@@ -324,7 +361,7 @@ Le test `test_mix` superpose une mélodie de 32 notes, une basse, des impulsions
 
 [Consulter la feuille de route complète](ROADMAP.md) · [Scénarios et choix de conception](docs/CHIP-STUDIO.md)
 
-Les versions livrées restent utilisables depuis le terminal. Le prochain jalon reprend leurs sorties dans un premier mixeur graphique.
+Les versions livrées restent utilisables depuis le terminal. La console reprend leurs sorties dans un mixeur graphique local.
 
 - [x] **0.1 · Première écoute** — CLI, démo originale, analyse spectrale, quatre pistes, MIDI type 1, WAV, CHIP, comparaison locale et tests.
 - [x] **0.1.1 · Profils** — NES, Game Boy et SNES, sorties distinctes et relecture des anciennes partitions.
@@ -332,6 +369,8 @@ Les versions livrées restent utilisables depuis le terminal. Le prochain jalon 
 - [x] **0.2 · Transcription** — Suivi harmonique, attaques, stéréo, import des pistes séparées, intégration Demucs expérimentale et partition v2.
 - [x] **0.3 · Studio** — Expression, polyphonie, nouveaux solistes et arbitrage optionnel des hauteurs.
 - [x] **0.4 · Rythme et taille** — Batterie polyphonique, basse, vélocités et conteneur compact sans perte.
+
+- [x] **0.5 · Console** — Mixage temps réel de quatre pistes prérendues, sessions, import et export.
 
 ## Développement
 

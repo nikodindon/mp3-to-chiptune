@@ -111,13 +111,13 @@ def arrange(bpm, key, rows, floor, samples):
 PROFILES = ("nes", "gb", "snes", "opl3", "amiga", "awe32")
 
 
-def synth(score, profile="nes"):
+def synth(score, profile="nes", *, raw=False):
     if profile in ("opl3", "amiga", "awe32"):
         from retro import render_retro
-        return render_retro(score, OUT, profile)
+        return render_retro(score, OUT, profile, raw=raw)
     if profile in ("gb", "snes"):
         from voices import render
-        return render(score, OUT, gb=profile == "gb")
+        return render(score, OUT, gb=profile == "gb", raw=raw)
     if profile != "nes":
         raise ValueError("Profil inconnu")
 
@@ -155,6 +155,8 @@ def synth(score, profile="nes"):
                 # Keep the vocal in front of the estimated backing parts.
                 y *= {"lead": 1.18, "bass": .78, "pulse": .62, "drums": .68}[name]
             part += y*np.clip(np.minimum(t*400, (len(t)/OUT-t)*140), 0, 1)
+    if raw:
+        return audio
     return (audio*(30000/max(.01, abs(audio).max()))).astype("<i2")
 
 

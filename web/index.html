@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CHIP Studio · Console</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header><div class="bar"><strong><i>▥</i> CHIP <span>Studio</span></strong><small>0.5</small>
+<div class="grow"></div><button id="open">＋ Importer</button><button id="save">Sauver la session</button><button id="export" class="primary">Exporter ↓</button></div></header>
+<main>
+<div class="bar heading"><div><small id="meta">STUDIO LOCAL</small><h1 id="title">Préparation de la démo</h1></div>
+<div class="grow"></div><button id="reference">Original</button><input id="refFile" type="file" accept="audio/*" hidden>
+<select id="profile" aria-label="Profil sonore"></select></div>
+<section id="transport" class="bar">
+<button id="back" title="Retour au début">|◀</button><button id="play" class="primary">▶ Lecture</button>
+<output id="time">00:00.0</output><span id="duration"></span><div class="grow"></div>
+<button id="a">A · début</button><button id="b">B · fin</button><button id="loop">↻ Boucle</button>
+</section>
+<section class="panel" id="board">
+<div class="lane labels"><div>PISTE</div><div id="ruler"></div><div>SOLO / MUET</div><div>VOLUME</div><div>PAN</div></div>
+<div id="lanes"></div>
+<div class="lane master"><b>Master</b><div class="meter"><div id="mainmeter"></div></div><output id="peak">−∞ dB</output>
+<input id="main" type="range" min="0" max="130" aria-label="Volume général"><output id="level"></output></div>
+</section>
+<div class="bar footer"><button id="snapshot">Mémoriser le mix</button><button id="swap" disabled>Comparer ↔</button><button id="undo">↶ Annuler</button><button id="reset">Réinitialiser</button>
+<div class="grow"></div><small>ESPACE · Lecture &nbsp; / &nbsp; A B · Repères &nbsp; / &nbsp; L · Boucle</small></div>
+<p role="status" id="status"></p><button id="cancel" hidden>Annuler le traitement</button>
+</main>
+<dialog id="importer"><form id="form"><h2>Ouvrir un morceau</h2>
+<label>CHIP, session JSON, MP3, FLAC ou WAV<input type="file" id="input" accept=".chip,.json,audio/*" required></label>
+<label>Profil sonore<select id="sound"></select></label>
+<details><summary>Analyse audio et pistes Demucs</summary>
+<label>Tempo manuel facultatif<input type="number" id="bpm" min="40" max="240" placeholder="Automatique" step="any"></label>
+<label>Dossier Demucs en complément du mix<input id="folder" type="file" webkitdirectory multiple></label>
+<label><input type="checkbox" id="demucs"> Lancer Demucs sur ce mix</label>
+<div class="bar"><select id="device" aria-label="Processeur"><option>cpu</option><option>cuda</option></select>
+<select id="segment" aria-label="Segment"><option value="4">4 secondes</option><option value="2">2 secondes</option><option value="6">6 secondes</option></select></div>
+<label><input type="checkbox" id="fidelity"> Fidélité · nécessite Demucs ou ses pistes</label>
+</details>
+<label><input type="checkbox" id="compact" checked> Compression maximale sans perte</label>
+<div class="bar"><button type="button" id="demo">Démo</button><div class="grow"></div><button type="button" class="close">Fermer</button><button class="primary">Ouvrir</button></div>
+</form></dialog>
+<dialog id="downloads"><h2>Exporter le morceau</h2>
+<p>Rendu intégral du mix actuel, hors boucle et référence.</p>
+<div id="exports"></div><p>Les pistes séparées sont alignées, avant faders, au même gain. MIDI et CHIP conservent la partition.</p>
+<button class="close">Fermer</button></dialog>
+<script src="/mix.js"></script></body></html>

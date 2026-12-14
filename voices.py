@@ -42,7 +42,7 @@ def percussion(note, t, rng, gb):
     return .12*np.diff(noise, prepend=0)*np.exp(-52*t)
 
 
-def render(score, rate, gb=False):
+def render(score, rate, gb=False, *, raw=False):
     size = score["samples16k"]*2
     audio = np.zeros((size, 2), dtype=np.float32)
     rng = np.random.default_rng(42)
@@ -119,4 +119,6 @@ def render(score, rate, gb=False):
         for beats, gain in ((.5, .16), (.75, .1), (1.25, .045)):
             delay = round(step*score.get("ppq", 4)*beats)
             audio[delay:] += dry[:-delay, ::-1]*gain
+    if raw:
+        return audio
     return (audio*(30000/max(.01, abs(audio).max()))).astype("<i2")
