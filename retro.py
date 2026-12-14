@@ -55,7 +55,7 @@ def ambience(audio, rate):
 
 def render_retro(score, rate, profile):
     audio = np.zeros((score["samples16k"]*2, 2), dtype=np.float32)
-    step = rate*15/score["bpm"]
+    step = rate*60/score.get("ppq", 4)/score["bpm"]
     rng = np.random.default_rng(42)
     voice = {"amiga": tracker, "opl3": fm, "awe32": wavetable}[profile]
     for name, events in score["tracks"].items():
@@ -77,7 +77,12 @@ def render_retro(score, rate, profile):
             else:
                 phase = t*440*2**((note-69)/12)
                 y = voice(name, phase, t)
+                if name == "pulse" and score["version"] == 2 and profile == "awe32":
+                    y += .12*sample("strings", phase)*np.exp(-1.7*t)
             y *= np.clip(np.minimum(t/.003, (len(t)/rate-t)/release), 0, 1)
+            if score["version"] == 2:
+                # Keep the vocal in front of the estimated backing parts.
+                y *= {"lead": 1.18, "bass": .78, "pulse": .62, "drums": .68}[name]
             part[:, 0] += y*(1-pan)
             part[:, 1] += y*(1+pan)
     if profile == "awe32":

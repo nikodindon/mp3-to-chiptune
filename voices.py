@@ -46,7 +46,7 @@ def render(score, rate, gb=False):
     size = score["samples16k"]*2
     audio = np.zeros((size, 2), dtype=np.float32)
     rng = np.random.default_rng(42)
-    step = rate*15/score["bpm"]
+    step = rate*60/score.get("ppq", 4)/score["bpm"]
     for name, events in score["tracks"].items():
         for start, length, note in events:
             begin = round(start*step)
@@ -80,12 +80,17 @@ def render(score, rate, gb=False):
                 y = .44*sample(name, phase)*(.8+.2*np.exp(-28*t))
             else:
                 y = .24*sample(name, phase)*np.exp(-13*t)
+                if score["version"] == 2:
+                    y += .13*sample("strings", phase)*np.exp(-1.7*t)
                 pan = .42 if start%2 else -.42
             release = .005 if gb else max(.005, tail/rate)
             y *= np.clip(np.minimum(t/.003, (len(t)/rate-t)/release), 0, 1)
+            if score["version"] == 2:
+                # Keep the vocal in front of the estimated backing parts.
+                y *= {"lead": 1.18, "bass": .78, "pulse": .62, "drums": .68}[name]
             part[:, 0] += y*(1-pan)
             part[:, 1] += y*(1+pan)
-    if not gb:
+    if not gb and score["version"] == 1:
         # Sustain a soft string bed under each group of eight arpeggio notes.
         groups = {}
         for start, length, note in score["tracks"]["pulse"]:
@@ -98,9 +103,10 @@ def render(score, rate, gb=False):
                 y = env*sample("strings", t*440*2**((note-69)/12)*(.998+i*.002))
                 part[:, i%2] += y
                 part[:, 1-i%2] += .55*y
+    if not gb:
         # Short stereo taps, derived from dry audio only.
         dry = audio.copy()
         for beats, gain in ((.5, .16), (.75, .1), (1.25, .045)):
-            delay = round(step*4*beats)
+            delay = round(step*score.get("ppq", 4)*beats)
             audio[delay:] += dry[:-delay, ::-1]*gain
     return (audio*(30000/max(.01, abs(audio).max()))).astype("<i2")

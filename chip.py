@@ -14,17 +14,17 @@ OUT = 32000
 NAMES = "C C# D D# E F F# G G# A A# B".split()
 
 
-def decode(path):
+def decode(path, channels=1, allow_silence=False):
     with path.open("rb") as source:
         data = subprocess.check_output([
             "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "pipe",
-            "-i", "pipe:0", "-vn", "-ac", "1", "-ar", str(RATE),
+            "-i", "pipe:0", "-vn", "-ac", str(channels), "-ar", str(RATE),
             "-f", "f32le", "-"
         ], stdin=source)
     x = np.frombuffer(data, "<f4")
-    if len(x) < RATE // 4 or not np.isfinite(x).all() or abs(x).max() < 1e-5:
+    if len(x) < channels*RATE // 4 or not np.isfinite(x).all() or (not allow_silence and abs(x).max() < 1e-5):
         raise ValueError("Audio silencieux, invalide ou trop court (< 250 ms)")
-    return x
+    return x if channels == 1 else x.reshape(-1, channels)
 
 
 def frequency(note):
@@ -122,7 +122,7 @@ def synth(score, profile="nes"):
 
     audio = np.zeros(score["samples16k"]*2, dtype=np.float32)
     rng = np.random.default_rng(42)
-    step = OUT*15/score["bpm"]
+    step = OUT*60/score.get("ppq", 4)/score["bpm"]
     for name, events in score["tracks"].items():
         for start, length, note in events:
             part = audio[round(start*step):round((start+length)*step)]
@@ -140,6 +140,9 @@ def synth(score, profile="nes"):
                 duty = .25 if lead else .5
                 y = ((phase%1 < duty)-duty)*(.49 if lead else .15)
                 y *= .65+.35*np.exp(-18*t)
+            if score["version"] == 2:
+                # Keep the vocal in front of the estimated backing parts.
+                y *= {"lead": 1.18, "bass": .78, "pulse": .62, "drums": .68}[name]
             part += y*np.clip(np.minimum(t*400, (len(t)/OUT-t)*140), 0, 1)
     return (audio*(30000/max(.01, abs(audio).max()))).astype("<i2")
 
@@ -153,6 +156,7 @@ def vlq(n):
 
 
 def midi(score):
+    scale = 96//score.get("ppq", 4)
     data = b"MThd" + struct.pack(">IHHH", 6, 1, 4, 96)
     end = round(score["samples16k"]/RATE*score["bpm"]*96/60)
     for (name, events), channel, program in zip(score["tracks"].items(), (0,1,2,9), (80,38,81,0)):
@@ -163,11 +167,11 @@ def midi(score):
             track += bytes([0, 192+channel, program])
         pos = 0
         for start, length, note in events:
-            stop = min(end, (start+length)*24)
-            if start*24 >= stop:
+            stop = min(end, (start+length)*scale)
+            if start*scale >= stop:
                 continue
-            track += vlq(start*24-pos)+bytes([144+channel, note, 50 if channel == 2 else 95])
-            track += vlq(stop-start*24)+bytes([128+channel, note, 0])
+            track += vlq(start*scale-pos)+bytes([144+channel, note, 50 if channel == 2 else 95])
+            track += vlq(stop-start*scale)+bytes([128+channel, note, 0])
             pos = stop
         track += vlq(end-pos)+b"\xff\x2f\0"
         data += b"MTrk"+struct.pack(">I", len(track))+track
@@ -192,6 +196,10 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("-o", type=Path)
     parser.add_argument("--bpm", type=float)
+    analysis = parser.add_mutually_exclusive_group()
+    analysis.add_argument("--classic", action="store_true", help="Analyse v0.1")
+    analysis.add_argument("--stems", type=Path, help="Pistes WAV séparées")
+    analysis.add_argument("--demucs", action="store_true", help="Demucs htdemucs_6s optionnel")
     modes = parser.add_mutually_exclusive_group()
     for profile in PROFILES:
         flags = ["-"+profile, "--"+profile]
@@ -210,15 +218,18 @@ def main():
         if src.suffix.lower() in (".chip", ".json"):
             raw = src.read_bytes()
             score = json.loads(gzip.decompress(raw) if raw.startswith(b"\x1f\x8b") else raw)
-            if score["version"] != 1:
+            if score["version"] != 1 and not (score["version"] == 2 and score.get("ppq") == 96):
                 parser.error("Version inconnue")
-        else:
+        elif args.classic:
             score = arrange(*analyze(decode(src), args.bpm))
+        else:
+            from transcription import convert
+            score = convert(src, decode, args.bpm, args.stems, args.demucs)
         if any(src.resolve() == (folder/file).resolve() for file in
                ("listen.html", "score.chip", "score.json", "song.mid", "song.wav")):
             parser.error("Choisir un autre dossier de sortie avec -o")
         export(score, folder, args.profile)
-        print(args.profile.upper(), score["bpm"], "BPM ·", score["key"], "·", folder)
+        print(args.profile.upper(), score["bpm"], "BPM ·", score.get("key", score.get("analysis")), "·", folder)
         for file in (src, folder/"score.chip", folder/"song.mid", folder/"song.wav"):
             print(f"{file.stat().st_size:10,d} octets  {file}")
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:

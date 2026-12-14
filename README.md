@@ -4,11 +4,11 @@
 
 MP3 to Chiptune analyse un enregistrement et en tire une petite partition à quatre voix. Six profils permettent de comparer les couleurs sonores des consoles et des ordinateurs rétro. Une fois la partition créée, on peut supprimer la copie de travail du MP3 et changer le rendu à volonté.
 
-**Prototype 0.1.2** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
+**Prototype 0.2.0** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
 
 [Écouter la source](examples/demo.mp3) · [Écouter le rendu WAV](examples/song.wav) · [MIDI](examples/song.mid) · [Partition compacte](examples/score.chip) · [Partition lisible](examples/score.json)
 
-## Première expérience
+## Première expérience avec le mode classique
 
 La démo originale de 16 secondes contient une mélodie de 32 notes jouée deux fois, une basse et une pulsation. Le moteur estime le tempo à 120 BPM et la tonalité à la mineur.
 
@@ -79,7 +79,7 @@ Les options acceptent aussi deux tirets. Choisis un seul profil par commande. Av
 python chip.py -snes out/morceau/score.chip -o out/remix
 ```
 
-Le profil change le WAV et son libellé dans la page d’écoute. Le MIDI et la partition CHIP v1 restent communs aux six rendus. La version SNES fabrique ses propres échantillons courts à partir d’harmoniques et ajoute des cordes à partir des notes de l’arpège. Aucun fichier de jeu, ROM ou banque sonore externe requis. Ces styles sont des interprétations libres, sans émulation matérielle exacte. Le choix du profil ne corrige pas les erreurs de transcription.
+Le profil change le WAV et son libellé dans la page d’écoute. Le MIDI et la partition CHIP restent communs aux six rendus. La version SNES fabrique ses propres échantillons courts à partir d’harmoniques et ajoute des cordes à partir de la piste d’accompagnement. Aucun fichier de jeu, ROM ou banque sonore externe requis. Ces styles sont des interprétations libres, sans émulation matérielle exacte. Le choix du profil ne corrige pas les erreurs de transcription.
 
 ## Convertir et comparer
 
@@ -107,49 +107,62 @@ python chip.py examples/score.json -o out/edit
 
 Le rendu d’une partition existante nécessite uniquement Python et NumPy. Le tempo du fichier fait foi. Utilise des partitions de confiance, le lecteur expérimental ne limite pas encore la taille décompressée ni la durée déclarée.
 
-## Fonctionnement
+## Transcription 0.2
 
-1. **Décodage** — FFmpeg convertit le morceau en mono à 16 kHz.
-2. **Analyse** — Une fenêtre de 128 ms avance toutes les 10 ms. Le moteur mesure les pics spectraux par demi-ton, estime le tempo par autocorrélation des attaques et compare la distribution des notes à des profils majeurs et mineurs.
-3. **Arrangement** — Sur une grille de doubles croches, le moteur choisit une note dominante par registre, fusionne les notes voisines identiques et estime une triade toutes les huit cases. Il compose un arpège et une batterie régulière sur les passages actifs.
-4. **Synthèse** — Le moteur rejoue la partition en PCM 16 bits à 32 kHz. Une graine fixe stabilise le bruit des percussions. Le tableau décrit le profil NES par défaut.
+Par défaut, le moteur travaille sur CPU sans modèle. Il utilise le centre de la stéréo pour suivre le chant et la différence gauche/droite pour l’accompagnement. Il mesure les harmoniques toutes les 20 ms et choisit une trajectoire de notes et de silences par programmation dynamique (Viterbi). Un creux d’énergie peut déclencher une nouvelle attaque à hauteur identique.
 
-| Piste | Origine | Son | Canal MIDI |
-| --- | --- | --- | ---: |
-| lead | Pic dominant du registre supérieur | Impulsion 25 % | 1 |
-| bass | Pic grave avec stabilisation | Triangle | 2 |
-| pulse | Arpège composé sur la triade estimée | Carré | 3 |
-| drums | Motif généré | Grosse caisse, caisse claire, charleston | 10 |
+La détection du tempo compare les pulsations sur seize temps, entre 75 et 181 BPM. Les notes conservent leur position réelle à la précision de l’analyse. Les attaques de percussion sont classées par bande de fréquences. Une erreur de tempo affecte surtout le métronome MIDI et les effets synchronisés.
 
-## Format Music IR v1
+| Piste | Mix stéréo | Avec pistes séparées |
+| --- | --- | --- |
+| lead | Harmoniques centrées | vocals.wav |
+| bass | Registre grave central | bass.wav |
+| pulse | Accompagnement latéral | guitar.wav ou other.wav |
+| drums | Attaques du mix | drums.wav |
 
-`score.chip` contient le même JSON UTF-8 que `score.json`, compressé avec gzip. Aucun échantillon sonore ni poids de modèle. Voir [un fichier complet](examples/score.json).
+### Séparation facultative
 
-| Champ | Sens |
-| --- | --- |
-| version | Entier 1 |
-| bpm | Tempo global, en noires par minute |
-| samples16k | Durée exprimée en échantillons à 16 kHz |
-| key | Tonalité estimée, par exemple Amin |
-| chords | Une triade par huit cases, ou un tiret pour le silence |
-| tracks | Quatre listes d’événements triés, sans chevauchement dans une piste |
+```bash
+python chip.py -awe32 morceau.mp3 -o out/stereo
+python chip.py -awe32 morceau.mp3 --stems dossier_des_pistes -o out/pistes
+python chip.py -awe32 morceau.mp3 --demucs -o out/demucs
+python chip.py -awe32 morceau.mp3 --classic -o out/classique
+```
 
-Chaque événement contient `[début, durée, note MIDI]`. Les deux premières valeurs sont en doubles croches. À 120 BPM, `[8, 2, 69]` joue un la 440 Hz de 1,00 à 1,25 seconde sur la piste mélodique. Les percussions utilisent les notes 36, 38 et 42.
+Avec `--stems`, place les quatre WAV du tableau directement dans le dossier, synchronisés dès le début du mix. Les écarts de durée supérieurs à 100 ms sont refusés. Une piste silencieuse est admise.
 
-Les pistes pilotent le rendu. Modifier uniquement les annotations de tonalité ou d’accords ne régénère pas l’arrangement. En cas de changement de tempo, adapte aussi la durée pour éviter une coupure ou un silence final.
+Avec `--demucs`, installe au préalable Demucs et ses dépendances dans un environnement Python compatible (`python -m pip install demucs`). Le programme lance `python -m demucs -n htdemucs_6s` et lit les quatre pistes utiles dans un dossier temporaire. Le premier lancement peut télécharger des poids. Prévois du temps de calcul et de l’espace pour six pistes WAV. Les pistes piano et other du modèle à six sources sont ignorées. Cette intégration reste expérimentale. Le test automatisé couvre l’import WAV sans installer de modèle.
 
-## Limites actuelles
+Avec `--classic`, le moteur 0.1 conserve la grille en doubles croches, les accords, la batterie régulière et l’arpège généré. Les anciennes partitions restent lisibles. Repars de l’enregistrement pour bénéficier de la nouvelle transcription.
 
-Le moteur travaille sur le mix complet. Une guitare forte peut remplacer le chant, une harmonique peut déplacer la mélodie d’une octave et deux notes identiques consécutives peuvent fusionner. La grille commence à zéro, sans détection du premier temps. Le tempo est fixe, la batterie suit un motif en 4/4 et les accords sont limités aux triades majeures et mineures. La structure couplet/refrain reste à détecter.
+## Format Music IR
 
-Aucun modèle ni service distant ne participe à la version 0.1. Le premier objectif est de mesurer ce que le traitement du signal seul permet déjà de faire.
+Les fichiers CHIP contiennent le JSON de la partition compressé avec gzip. Les deux versions décrivent quatre listes d’événements `[début, durée, note MIDI]`. Les percussions utilisent les notes 36, 38 et 42.
+
+| Champ | v1 classique | v2 par défaut |
+| --- | --- | --- |
+| version | 1 | 2 |
+| unité temporelle | 4 cases par noire | ppq = 96 ticks par noire |
+| bpm | Tempo global | Tempo global |
+| samples16k | Durée en échantillons à 16 kHz | Identique |
+| tracks | lead, bass, pulse, drums | Identique |
+| annotations | key, chords | analysis = stereo ou stems |
+
+À 120 BPM, l’événement v2 `[192, 48, 69]` joue un la 440 Hz de 1,00 à 1,25 seconde. Les synthétiseurs lisent les deux versions. Un lecteur 0.1 ne sait pas lire la v2.
+
+## Limites et validation
+
+Le mode stéréo exploite le placement des instruments. Il ne garantit pas une voix isolée. Sur une source mono, la piste latérale est silencieuse. Les chœurs, guitares centrées et harmoniques de basse peuvent perturber le chant. Chaque piste est monophonique, une seule percussion est retenue par attaque et le tempo MIDI reste global. La tonalité et les accords sont disponibles uniquement en mode classique.
+
+Le test `test_mix` superpose une mélodie de 32 notes, une basse, des impulsions et une guitare synthétique décentrée plus forte. À tempo fixé, la hauteur au milieu de chaque note est correcte 32 fois sur 32 en mode stéréo et 0 fois en mode classique dans l’environnement de développement. Ce cas construit pour tester le masquage stéréo ne mesure ni les fausses notes intermédiaires ni la fidélité sur des chansons réelles.
 
 ## Feuille de route
 
 - [x] **0.1 · Première écoute** — CLI, démo originale, analyse spectrale, quatre pistes, MIDI type 1, WAV, CHIP, comparaison locale et tests.
 - [x] **0.1.1 · Profils** — NES, Game Boy et SNES, sorties distinctes et relecture des anciennes partitions.
 - [x] **0.1.2 · Micro-informatique** — OPL3, Amiga et AWE32 avec timbres originaux, sans banque propriétaire.
-- [ ] **0.2 · Transcription** — Caler le premier temps, détecter les répétitions de notes, suivre les changements de tempo et proposer une séparation optionnelle voix/basse/batterie. Comparer les erreurs de notes sur des extraits annotés.
+- [x] **0.2 · Transcription** — Suivi harmonique, attaques, stéréo, import des pistes séparées, intégration Demucs expérimentale et partition v2.
+- [ ] **0.2.1 · Validation** — Tester Demucs de bout en bout, annoter de vrais extraits, mesurer les erreurs de notes, détecter les temps forts et suivre les changements de tempo.
 - [ ] **0.3 · Arrangement** — Repérer les motifs et les sections. Tester un LLM local via llama.cpp ou LiteLLM sur les événements symboliques. Valider ses propositions et conserver le mode sans modèle.
 - [ ] **0.4 · Taille** — Encoder les motifs répétés, les transpositions et les écarts temporels. Comparer à MIDI compressé et JSON gzip sur les mêmes partitions, en comptant séparément le lecteur.
 - [ ] **0.5 · Atelier** — Import graphique, écoute piste par piste, réglage des niveaux, édition des timbres, export tracker à étudier.
