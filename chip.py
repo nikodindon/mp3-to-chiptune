@@ -1,5 +1,6 @@
 """Local audio to symbolic score and chip synth."""
 import argparse
+import compact
 import gzip
 import json
 from pathlib import Path
@@ -140,6 +141,11 @@ def synth(score, profile="nes"):
                 duty = .25 if lead else .5
                 y = ((phase%1 < duty)-duty)*(.49 if lead else .15)
                 y *= .65+.35*np.exp(-18*t)
+            if name in score.get("velocities", {}):
+                if name == "drums" and note in (45, 50, 46, 49):
+                    from rhythm import sound
+                    y = sound(note, t, rng)
+                y *= score["velocities"][name][index]/95
             if score["version"] == 3 and name == "lead":
                 from expressive import lead_voice
                 y = lead_voice(score, index, t, step, note, OUT)
@@ -191,13 +197,18 @@ def midi(score):
     return data
 
 
-def export(score, folder, profile="nes"):
+def export(score, folder, profile="nes", maximum=False):
     folder.mkdir(exist_ok=True, parents=True)
     page = Path(__file__).with_name("listen.html").read_text(encoding="utf-8")
     (folder/"listen.html").write_text(page.replace("8-bit", profile.upper()), encoding="utf-8")
     raw = json.dumps(score, separators=(",", ":")).encode()
     (folder/"score.json").write_bytes(raw)
-    (folder/"score.chip").write_bytes(gzip.compress(raw, mtime=0))
+    encoded = gzip.compress(raw, mtime=0)
+    if maximum:
+        best = compact.smallest(score, encoded)
+        print(folder, "CHIP", len(encoded), "→", len(best), "octets")
+        encoded = best
+    (folder/"score.chip").write_bytes(encoded)
     (folder/"song.mid").write_bytes(midi(score))
     with wave.open(str(folder/"song.wav"), "wb") as stream:
         stream.setparams((1 if profile == "nes" else 2, 2, OUT, 0, "NONE", ""))
@@ -208,6 +219,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("-o", type=Path)
+    parser.add_argument("--max-compression", action="store_true")
     parser.add_argument("--bpm", type=float)
     analysis = parser.add_mutually_exclusive_group()
     analysis.add_argument("--classic", action="store_true", help="Analyse v0.1")
@@ -230,7 +242,7 @@ def main():
             parser.error("Tempo attendu entre 40 et 240")
         if src.suffix.lower() in (".chip", ".json"):
             raw = src.read_bytes()
-            score = json.loads(gzip.decompress(raw) if raw.startswith(b"\x1f\x8b") else raw)
+            score = compact.load(raw)
             if score["version"] != 1 and not (score["version"] in (2, 3) and score.get("ppq") == 96):
                 parser.error("Version inconnue")
         elif args.classic:
@@ -241,7 +253,7 @@ def main():
         if any(src.resolve() == (folder/file).resolve() for file in
                ("listen.html", "score.chip", "score.json", "song.mid", "song.wav")):
             parser.error("Choisir un autre dossier de sortie avec -o")
-        export(score, folder, args.profile)
+        export(score, folder, args.profile, args.max_compression)
         print(args.profile.upper(), score["bpm"], "BPM ·", score.get("key", score.get("analysis")), "·", folder)
         for file in (src, folder/"score.chip", folder/"song.mid", folder/"song.wav"):
             print(f"{file.stat().st_size:10,d} octets  {file}")

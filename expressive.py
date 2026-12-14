@@ -26,6 +26,8 @@ def midi_events(score, name, events, channel, end):
         if start >= stop:
             continue
         velocity = 50 if name == "pulse" else 95
+        if name in score.get("velocities", {}):
+            velocity = score["velocities"][name][i]
         if name == "lead":
             velocity, points = score["expression"][i]
             for offset, cents in points:

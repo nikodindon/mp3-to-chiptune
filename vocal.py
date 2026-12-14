@@ -1,6 +1,6 @@
 """Re-estimate an isolated vocal against an existing Music IR v2 score."""
 import argparse
-import gzip
+import compact
 import json
 from pathlib import Path
 import subprocess
@@ -125,7 +125,7 @@ def main():
         for folder in (args.o, args.o/"solo"):
             if folder.resolve() in (args.score.resolve().parent, args.vocals.resolve().parent):
                 parser.error("Choisir un dossier distinct des sources")
-        score = json.loads(gzip.decompress(args.score.read_bytes()))
+        score = compact.load(args.score.read_bytes())
         samples = chip.decode(args.vocals)
         result = refine(score, samples, args.tracker, args.device, args.batch_size)
         if args.tracker == "crepe":

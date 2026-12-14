@@ -4,7 +4,9 @@
 
 MP3 to Chiptune analyse un enregistrement et en tire une petite partition à quatre voix. Six profils permettent de comparer les couleurs sonores des consoles et des ordinateurs rétro. Une fois la partition créée, on peut supprimer la copie de travail du MP3 et changer le rendu à volonté.
 
-**Prototype 0.3.1** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
+**Prototype 0.4.0** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
+
+[Studio 0.4 — fidélité et compression](#studio-04)
 
 [Écouter la source](examples/demo.mp3) · [Écouter le rendu WAV](examples/song.wav) · [MIDI](examples/song.mid) · [Partition compacte](examples/score.chip) · [Partition lisible](examples/score.json)
 
@@ -305,7 +307,8 @@ Le test `test_mix` superpose une mélodie de 32 notes, une basse, des impulsions
 - [ ] **0.2.1 · Validation** — Tester le raccourci `--demucs` de bout en bout, annoter de vrais extraits, mesurer les erreurs de notes, détecter les temps forts et suivre les changements de tempo.
 - [x] **0.3 · Studio** — Expression, polyphonie, nouveaux solistes et arbitrage optionnel des hauteurs.
 - [ ] **0.3.2 · Arrangement** — Repérer les motifs et les sections. Tester un LLM local via llama.cpp ou LiteLLM sur les événements symboliques. Valider ses propositions et conserver le mode sans modèle.
-- [ ] **0.4 · Taille** — Encoder les motifs répétés, les transpositions et les écarts temporels. Comparer à MIDI compressé et JSON gzip sur les mêmes partitions, en comptant séparément le lecteur.
+- [x] **0.4 · Rythme et taille** — Batterie polyphonique, basse, vélocités et conteneur compact sans perte.
+- [ ] **0.4.1 · Taille** — Encoder les motifs répétés, les transpositions et les écarts temporels. Comparer à MIDI compressé et JSON gzip sur les mêmes partitions, en comptant séparément le lecteur.
 - [ ] **0.5 · Atelier** — Import graphique, écoute piste par piste, réglage des niveaux, édition des timbres, export tracker à étudier.
 
 ## Développement
@@ -449,3 +452,57 @@ done
 Le mode expérimental examine les pics des graves vers les aigus et attribue les multiples de fréquence à leur fondamentale. Il peut relier jusqu’à 60 ms de masquage si la note reste partiellement présente. Une attaque répétée après une forte baisse peut redéclencher la note. Le profil AWE32 ajoute une tenue plus longue et une saturation douce. Les variations de hauteur vocales isolées de plus de 60 cents qui reviennent rapidement près de leur point de départ sont lissées. La piste vocale seule reste disponible dans `solo/song.wav`.
 
 Sur un signal à 110 Hz contenant des harmoniques plus fortes à 220 et 330 Hz, le mode initial écrit trois notes MIDI (45, 57, 64). Le nouveau conserve uniquement 45. Un accord synthétique de do majeur conserve ses trois notes. Une vraie octave doublée peut en revanche être confondue avec une harmonique. Écouter les deux versions avant de choisir. Omettre `--faithful` pour retrouver le comportement précédent. Avec `--basic-python`, Basic Pitch conserve la priorité pour la détection. La commande ci-dessus n’appelle aucun LLM.
+
+## Studio 0.4
+
+Deux options indépendantes, sans nouvelle dépendance. Utiliser des dossiers distincts pour comparer les rendus. Les exemples reprennent les pistes Demucs et la partition CREPE v2 de Kerosene. Aucun LLM requis.
+
+| Option | Effet |
+| --- | --- |
+| `--fidelity` dans studio.py | Inclut `--faithful`, relit bass.wav et drums.wav, ajuste les vélocités et exporte aussi les deux instruments seuls |
+| `--max-compression` dans studio.py ou chip.py | Choisit le plus petit fichier CHIP parmi trois encodages de la même partition, sans modifier les notes |
+
+### Fidélité seule
+
+```bash
+python studio.py out/kerosene-crepe/score.chip separated/htdemucs_6s/kerosene \
+    --profile awe32 --lead flute --fidelity -o out/kerosene-hifi
+ffplay -nodisp -autoexit out/kerosene-hifi/song.wav
+ffplay -nodisp -autoexit out/kerosene-hifi/drums/song.wav
+ffplay -nodisp -autoexit out/kerosene-hifi/bass/song.wav
+```
+
+La basse est suivie sur une fenêtre de 192 ms, avec prise en compte des harmoniques et des variations de volume. La batterie est analysée toutes les 10 ms. Trois familles de frappes peuvent se superposer. La classification distingue grosse caisse, caisse claire, deux toms, charlestons ouvert et fermé et crash. Les sons proches peuvent être confondus. La vélocité pilote le rendu et le MIDI. Le tempo MIDI reste global. Le mode antérieur `--faithful` conserve sa batterie et sa basse.
+
+### Compression seule sur une partition existante
+
+```bash
+python chip.py -awe32 out/kerosene-fidele/score.chip \
+    --max-compression -o out/kerosene-mini
+cmp out/kerosene-fidele/song.wav out/kerosene-mini/song.wav
+cmp out/kerosene-fidele/song.mid out/kerosene-mini/song.mid
+```
+
+Les commandes cmp restent silencieuses en cas d’identité. Utiliser le même profil et le même environnement. La compression concerne uniquement score.chip. Pour transporter le morceau, ce fichier et un lecteur compatible suffisent. Le WAV et les fichiers de travail restent volumineux.
+
+### Les deux ensemble
+
+```bash
+python studio.py out/kerosene-crepe/score.chip separated/htdemucs_6s/kerosene \
+    --profile awe32 --lead flute --fidelity --max-compression -o out/kerosene-both
+python chip.py -snes out/kerosene-both/score.chip -o out/kerosene-both-snes
+```
+
+La console affiche la taille gzip de référence et la taille retenue pour chaque partition. Comparer les tailles à partition identique. Un arrangement plus riche peut nécessiter plus d’octets.
+
+### Encodage et mesures
+
+Le lecteur 0.4 accepte les anciennes partitions. Le nouveau conteneur CHP1 regroupe dates relatives, durées et notes par colonnes, avec entiers de taille variable et encodage signé des écarts de hauteur. L’encodeur compare zlib et LZMA à la version JSON gzip et vérifie la partition après décodage. Si gzip gagne, il est conservé. Pour revenir au gzip standard, relire la partition avec chip.py sans option de compression vers un autre dossier. Utiliser la version 0.4 pour restituer les vélocités et les nouveaux sons.
+
+| Partition testée | JSON gzip | Minimum retenu |
+| --- | ---: | ---: |
+| Démo v1 | 842 octets | 240 octets |
+| Copper Bullets v2 stéréo | 9 017 octets | 3 749 octets |
+| Sinister Smiles v2 stéréo | 10 712 octets | 4 481 octets |
+
+Ces mesures portent sur les partitions historiques sans Demucs. La taille de la version Studio de Kerosene reste à mesurer. La conversion initiale de l’audio vers les notes reste une réinterprétation avec pertes.

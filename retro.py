@@ -85,6 +85,11 @@ def render_retro(score, rate, profile):
                         pan = .25 if note % 2 else -.25
                     else:
                         y += .12*sample("strings", phase)*np.exp(-1.7*t)
+            if name in score.get("velocities", {}):
+                if name == "drums" and note in (45, 50, 46, 49):
+                    from rhythm import sound
+                    y = sound(note, t, rng)
+                y *= score["velocities"][name][index]/95
             if score["version"] == 3 and name == "lead":
                 from expressive import lead_voice
                 y = lead_voice(score, index, t, step, note, rate)

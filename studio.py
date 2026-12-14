@@ -1,6 +1,6 @@
 """Build an expressive CHIP v3 from existing isolated tracks."""
 import argparse
-import gzip
+import compact
 import json
 import os
 from pathlib import Path
@@ -147,7 +147,7 @@ def review(lead, alternative, url, model):
 
 
 def read_score(path):
-    score = json.loads(gzip.decompress(path.read_bytes()))
+    score = compact.load(path.read_bytes())
     if score.get("version") != 2 or score.get("ppq") != 96:
         raise ValueError("Partition v2 requise")
     return score
@@ -160,15 +160,18 @@ def main():
     parser.add_argument("-o", type=Path, required=True)
     parser.add_argument("--profile", choices=chip.PROFILES, default="awe32")
     parser.add_argument("--lead", choices=PROGRAMS, default="flute")
+    parser.add_argument("--fidelity", action="store_true", help="Guitare, basse et batterie enrichies")
+    parser.add_argument("--max-compression", action="store_true", help="CHIP compact sans perte")
     parser.add_argument("--faithful", action="store_true", help="Suivi harmonique et bends filtrés")
     parser.add_argument("--basic-python")
     parser.add_argument("--alternate", type=Path)
     parser.add_argument("--model")
     parser.add_argument("--url", default="http://127.0.0.1:8080/v1")
     args = parser.parse_args()
+    args.faithful = args.faithful or args.fidelity
     if bool(args.model) != bool(args.alternate):
         parser.error("--alternate et --model vont ensemble")
-    if any(p.resolve().parent in (args.o.resolve(), (args.o/"solo").resolve(), (args.o/"guitar").resolve())
+    if any(p.resolve().parent in {(args.o/d).resolve() for d in ("", "solo", "guitar", "bass", "drums")}
            for p in (args.score, args.alternate) if p):
         parser.error("Choisir un nouveau dossier de sortie")
     score = read_score(args.score)
@@ -197,13 +200,24 @@ def main():
     score.update(version=3, instrument=args.lead, expression=expression(voice, tracks["lead"], bpm, args.faithful))
     if args.faithful:
         score["faithful"] = True
-    chip.export(score, args.o, args.profile)
+    if args.fidelity:
+        from rhythm import enhance
+        enhance(score, args.stems, chip.decode)
+        print("Basse", len(tracks["bass"]), "notes · batterie", len(tracks["drums"]), "frappes")
+    chip.export(score, args.o, args.profile, args.max_compression)
     solo = dict(score, tracks={k: v if k == "lead" else [] for k, v in tracks.items()})
-    chip.export(solo, args.o/"solo", args.profile)
+    solo.pop("velocities", None)
+    chip.export(solo, args.o/"solo", args.profile, args.max_compression)
     if args.faithful:
         isolated = dict(score, expression=[], tracks={
             k: v if k == "pulse" else [] for k, v in tracks.items()})
-        chip.export(isolated, args.o/"guitar", args.profile)
+        isolated.pop("velocities", None)
+        chip.export(isolated, args.o/"guitar", args.profile, args.max_compression)
+    if args.fidelity:
+        for name in ("bass", "drums"):
+            isolated = dict(score, expression=[], velocities={name: score["velocities"][name]},
+                            tracks={k: v if k == name else [] for k, v in tracks.items()})
+            chip.export(isolated, args.o/name, args.profile, args.max_compression)
     (args.o/"changes.json").write_text(json.dumps(changes))
     print("Guitare", len(tracks["pulse"]), "notes · corrections", len(changes), args.o/"song.wav")
 
