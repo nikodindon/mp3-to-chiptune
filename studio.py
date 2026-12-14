@@ -11,12 +11,13 @@ import urllib.request
 import numpy as np
 
 import chip
+import fidelity
 from vocal import pitch_frames
 
 from expressive import PROGRAMS
 
 
-def expression(samples, events, bpm):
+def expression(samples, events, bpm, stable=False):
     pitch, error, rms = pitch_frames(samples).T
     reference = max(.001, np.percentile(rms, 95))
     frames = 6000/(96*bpm)
@@ -40,7 +41,7 @@ def expression(samples, events, bpm):
             if abs(cents-last) >= 8 or (not cents and last):
                 last = cents
                 points.append([min(duration-1, round(i/frames)), cents])
-        result.append([velocity, points])
+        result.append([velocity, fidelity.smooth(points, bpm) if stable else points])
     return result
 
 
@@ -159,6 +160,7 @@ def main():
     parser.add_argument("-o", type=Path, required=True)
     parser.add_argument("--profile", choices=chip.PROFILES, default="awe32")
     parser.add_argument("--lead", choices=PROGRAMS, default="flute")
+    parser.add_argument("--faithful", action="store_true", help="Suivi harmonique et bends filtrés")
     parser.add_argument("--basic-python")
     parser.add_argument("--alternate", type=Path)
     parser.add_argument("--model")
@@ -166,7 +168,7 @@ def main():
     args = parser.parse_args()
     if bool(args.model) != bool(args.alternate):
         parser.error("--alternate et --model vont ensemble")
-    if any(p.resolve().parent in (args.o.resolve(), (args.o/"solo").resolve())
+    if any(p.resolve().parent in (args.o.resolve(), (args.o/"solo").resolve(), (args.o/"guitar").resolve())
            for p in (args.score, args.alternate) if p):
         parser.error("Choisir un nouveau dossier de sortie")
     score = read_score(args.score)
@@ -176,7 +178,8 @@ def main():
     guitar = chip.decode(path, allow_silence=True)
     if any(abs(len(x)-size) > chip.RATE//10 for x in (voice, guitar)):
         parser.error("Durée incompatible avec la partition")
-    raw = basic_pitch(args.basic_python, path) if args.basic_python else detect_guitar(guitar)
+    detector = fidelity.guitar if args.faithful else detect_guitar
+    raw = basic_pitch(args.basic_python, path) if args.basic_python else detector(guitar)
     tracks = score["tracks"]
     poly = chords(raw, bpm, size)
     if poly:
@@ -191,10 +194,16 @@ def main():
         changes = review(tracks["lead"], other["tracks"]["lead"], args.url, args.model)
         for i, old, new in changes:
             tracks["lead"][i][2] = new
-    score.update(version=3, instrument=args.lead, expression=expression(voice, tracks["lead"], bpm))
+    score.update(version=3, instrument=args.lead, expression=expression(voice, tracks["lead"], bpm, args.faithful))
+    if args.faithful:
+        score["faithful"] = True
     chip.export(score, args.o, args.profile)
     solo = dict(score, tracks={k: v if k == "lead" else [] for k, v in tracks.items()})
     chip.export(solo, args.o/"solo", args.profile)
+    if args.faithful:
+        isolated = dict(score, expression=[], tracks={
+            k: v if k == "pulse" else [] for k, v in tracks.items()})
+        chip.export(isolated, args.o/"guitar", args.profile)
     (args.o/"changes.json").write_text(json.dumps(changes))
     print("Guitare", len(tracks["pulse"]), "notes · corrections", len(changes), args.o/"song.wav")
 

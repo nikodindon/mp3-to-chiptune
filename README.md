@@ -4,7 +4,7 @@
 
 MP3 to Chiptune analyse un enregistrement et en tire une petite partition à quatre voix. Six profils permettent de comparer les couleurs sonores des consoles et des ordinateurs rétro. Une fois la partition créée, on peut supprimer la copie de travail du MP3 et changer le rendu à volonté.
 
-**Prototype 0.3.0** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
+**Prototype 0.3.1** · Python 3.10+ · NumPy · FFmpeg · CPU · Utilisable hors ligne
 
 [Écouter la source](examples/demo.mp3) · [Écouter le rendu WAV](examples/song.wav) · [MIDI](examples/song.mid) · [Partition compacte](examples/score.chip) · [Partition lisible](examples/score.json)
 
@@ -304,7 +304,7 @@ Le test `test_mix` superpose une mélodie de 32 notes, une basse, des impulsions
 - [x] **0.2 · Transcription** — Suivi harmonique, attaques, stéréo, import des pistes séparées, intégration Demucs expérimentale et partition v2.
 - [ ] **0.2.1 · Validation** — Tester le raccourci `--demucs` de bout en bout, annoter de vrais extraits, mesurer les erreurs de notes, détecter les temps forts et suivre les changements de tempo.
 - [x] **0.3 · Studio** — Expression, polyphonie, nouveaux solistes et arbitrage optionnel des hauteurs.
-- [ ] **0.3.1 · Arrangement** — Repérer les motifs et les sections. Tester un LLM local via llama.cpp ou LiteLLM sur les événements symboliques. Valider ses propositions et conserver le mode sans modèle.
+- [ ] **0.3.2 · Arrangement** — Repérer les motifs et les sections. Tester un LLM local via llama.cpp ou LiteLLM sur les événements symboliques. Valider ses propositions et conserver le mode sans modèle.
 - [ ] **0.4 · Taille** — Encoder les motifs répétés, les transpositions et les écarts temporels. Comparer à MIDI compressé et JSON gzip sur les mêmes partitions, en comptant séparément le lecteur.
 - [ ] **0.5 · Atelier** — Import graphique, écoute piste par piste, réglage des niveaux, édition des timbres, export tracker à étudier.
 
@@ -421,3 +421,31 @@ python studio.py out/copper-crepe/score.chip separated/htdemucs_6s/copper \
 Le serveur reçoit uniquement des groupes de notes et leurs voisines. Pour chaque désaccord couvrant au moins 65 % de la note de départ, il peut conserver sa hauteur ou choisir celle de l’autre transcription. Une réponse JSON invalide interrompt la conversion. Le journal changes.json contient les triplets indice, ancienne note et nouvelle note. Les changements ne sont pas des corrections certifiées. Comparer à l’oreille avec le premier essai.
 
 Validation sur données synthétiques pour la polyphonie, les nuances, le MIDI, la relecture et les six profils. Le serveur de test est simulé. Basic Pitch et un vrai serveur Qwen restent à évaluer sur les pistes Demucs.
+
+## Studio 0.3.1 — fidélité de la guitare
+
+Le test initial de Copper Bullets sur le Nitro a produit 2 569 notes de guitare pour chacun des quatre solistes. Ce décompte sert de repère. Il ne mesure pas la justesse.
+
+Pour comparer avec la flûte de Studio 0.3, conserver la même partition CREPE, le même soliste et le même profil. Cette commande réutilise les WAV Demucs et fonctionne sur CPU sans modèle supplémentaire ni serveur.
+
+```bash
+source .venv/bin/activate
+python studio.py out/copper-crepe/score.chip separated/htdemucs_6s/copper \
+    --profile awe32 --lead flute --faithful -o out/copper-fidele
+ffplay -nodisp -autoexit out/copper-fidele/song.wav
+```
+
+Pour isoler la cause d’une différence, comparer dix secondes de guitare, puis les deux mix. Modifier la position de départ pour retrouver un passage particulier.
+
+```bash
+depart=30
+for piste in separated/htdemucs_6s/copper/guitar.wav out/copper-fidele/guitar/song.wav out/studio-flute/song.wav out/copper-fidele/song.wav
+do
+    echo "$piste"
+    ffplay -nodisp -autoexit -ss "$depart" -t 10 "$piste"
+done
+```
+
+Le mode expérimental examine les pics des graves vers les aigus et attribue les multiples de fréquence à leur fondamentale. Il peut relier jusqu’à 60 ms de masquage si la note reste partiellement présente. Une attaque répétée après une forte baisse peut redéclencher la note. Le profil AWE32 ajoute une tenue plus longue et une saturation douce. Les variations de hauteur vocales isolées de plus de 60 cents qui reviennent rapidement près de leur point de départ sont lissées. La piste vocale seule reste disponible dans `solo/song.wav`.
+
+Sur un signal à 110 Hz contenant des harmoniques plus fortes à 220 et 330 Hz, le mode initial écrit trois notes MIDI (45, 57, 64). Le nouveau conserve uniquement 45. Un accord synthétique de do majeur conserve ses trois notes. Une vraie octave doublée peut en revanche être confondue avec une harmonique. Écouter les deux versions avant de choisir. Omettre `--faithful` pour retrouver le comportement précédent. Avec `--basic-python`, Basic Pitch conserve la priorité pour la détection. La commande ci-dessus n’appelle aucun LLM.

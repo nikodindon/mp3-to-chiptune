@@ -78,7 +78,13 @@ def render_retro(score, rate, profile):
                 phase = t*440*2**((note-69)/12)
                 y = voice(name, phase, t)
                 if name == "pulse" and score["version"] in (2, 3) and profile == "awe32":
-                    y += .12*sample("strings", phase)*np.exp(-1.7*t)
+                    if score.get("faithful"):
+                        # Pick attack followed by a sustained, mildly driven tone.
+                        body = .28*sample("strings", phase)+.14*sample("lead", phase*1.002)
+                        y = .36*np.tanh(3*body)*(.64+.36*np.exp(-12*t))
+                        pan = .25 if note % 2 else -.25
+                    else:
+                        y += .12*sample("strings", phase)*np.exp(-1.7*t)
             if score["version"] == 3 and name == "lead":
                 from expressive import lead_voice
                 y = lead_voice(score, index, t, step, note, rate)
